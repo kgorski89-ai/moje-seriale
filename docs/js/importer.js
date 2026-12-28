@@ -195,17 +195,17 @@ export function pozycjeTekst(tekst) {
   return [...poz.values()];
 }
 
-export async function importujImdb(plik, nazwaListy, postep) {
+export async function importujImdb(plik, cel, postep) {
   const poz = pozycjeImdb(await plik.text());
   if (!poz.length) throw new Error('W tym pliku nie ma tytułów z IMDb. Wybierz plik CSV pobrany z IMDb.');
-  return naListe(poz, nazwaListy, postep);
+  return naListe(poz, cel, postep);
 }
 
 // Filmów dla dorosłych szukamy tylko wśród wklejonych tytułów i dopiero, gdy nie ma zwykłego.
 const zWpisu = async p => await znajdzTytul(p.tytul, p.rok, p.typ) ?? znajdzTytul(p.tytul, p.rok, p.typ, true);
 
-// Tytuły trafiają na listę o podanej nazwie. Statusów i ocen nie zmieniamy.
-export async function naListe(poz, nazwaListy, postep = () => {}) {
+// Cel to wybrana lista (id) albo nazwa nowej. Statusów i ocen nie zmieniamy.
+export async function naListe(poz, { id, nazwa }, postep = () => {}) {
   const znalezione = [], pominiete = [];
   // Najpierw szukamy wszystkiego, a zapisujemy na końcu, żeby przerwany import nie zostawił połowy listy.
   for (let i = 0; i < poz.length; i += 8) {
@@ -214,9 +214,10 @@ export async function naListe(poz, nazwaListy, postep = () => {}) {
     wyniki.forEach((x, j) => { if (x) znalezione.push(x); else pominiete.push(czesc[j].nazwa); });
     postep(Math.min(i + 8, poz.length), poz.length);
   }
-  if (!znalezione.length) return { id: null, nazwa: nazwaListy, dodane: 0, byly: 0, pominiete };
-  let l = S.user.lists.find(x => x.name === nazwaListy);
-  if (!l) { l = { id: nowyIdListy(), name: nazwaListy, items: [] }; S.user.lists.push(l); }
+  if (!znalezione.length) return { id: null, nazwa, dodane: 0, byly: 0, pominiete };
+  const male = t => t.trim().toLocaleLowerCase('pl');
+  let l = S.user.lists.find(x => x.id === id) ?? S.user.lists.find(x => male(x.name) === male(nazwa));
+  if (!l) { l = { id: nowyIdListy(), name: nazwa, items: [] }; S.user.lists.push(l); }
   let dodane = 0;
   for (const x of znalezione) {
     const k = `${x.typ}:${x.id}`;

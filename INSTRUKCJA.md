@@ -29,7 +29,7 @@ Import możesz powtarzać. Nic się nie zdubluje.
 
 1. Na <https://www.imdb.com> otwórz swoją listę i wybierz eksport w prawym górnym rogu.
 2. Pobierz gotowy plik ze strony <https://www.imdb.com/exports/>.
-3. W aplikacji: **Ustawienia → Wczytaj listę**. Tytuły trafią na listę w zakładce **Moje**.
+3. W aplikacji: **Ustawienia → Wczytaj listę**. Wybierz jedną ze swoich list albo wpisz nazwę nowej. Znajdziesz ją w zakładce **Moje**.
 
 W tym samym miejscu można wkleić tytuły skopiowane skądkolwiek, po jednym w wierszu, np. „Spartacus 2010”.
 

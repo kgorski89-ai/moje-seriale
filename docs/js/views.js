@@ -417,10 +417,12 @@ export function widokImport() {
 }
 
 export function widokImdb() {
-  const i = ui.imdb, w = i?.wynik, stop = i?.trwa && { __html: 'disabled' };
+  const i = ui.imdb, w = i?.wynik, stop = i?.trwa && { __html: 'disabled' }, wybrana = S.user.lists.find(l => l.id === i?.lista);
   return html`${gora('Wczytaj listę', { wstecz: true, prawy: html`` })}
-    ${!w && html`<div class="pole-guzik pion"><label for="nazwa-imdb">Nazwa listy w aplikacji</label><input id="nazwa-imdb" maxlength="60" value="${i?.nazwa ?? 'Moja lista'}" ${stop}></div>
-      <p class="cicho">Jeśli taka lista już jest, dojdą do niej tylko nowe tytuły.</p>
+    ${!w && html`${S.user.lists.length > 0 && html`<div class="pole-guzik pion"><label for="lista-imdb">Dodaj do listy</label><select id="lista-imdb" ${stop}>
+        <option value="">Nowa lista (wpisz nazwę)</option>${S.user.lists.map(l => html`<option value="${l.id}" ${l === wybrana && { __html: 'selected' }}>${l.name}</option>`)}</select></div>`}
+      <div class="pole-guzik pion" id="nowa-nazwa" ${wybrana && { __html: 'hidden' }}><label for="nazwa-imdb">Nazwa nowej listy</label><input id="nazwa-imdb" maxlength="60" value="${wybrana ? '' : i?.nazwa}" placeholder="Moja lista" ${stop}></div>
+      ${S.user.lists.length > 0 && html`<p class="cicho">Do istniejącej listy dojdą tylko nowe tytuły.</p>`}
       ${i?.trwa && html`<p role="status">${i.razem ? `Szukam tytułów: ${i.zrobione} z ${i.razem}` : 'Szukam tytułów…'}</p>`}
       <h2>Wklej tytuły</h2>
       <form data-f="wklejone"><label class="notatka" for="wklejone">Po jednym w wierszu, najlepiej z rokiem</label>

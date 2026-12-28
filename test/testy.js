@@ -94,7 +94,22 @@ export default async function testy() {
   await klik('[data-f=wklejone] button', 1200);
   ok('wklejone: rok bliski, tytuł angielski, dla dorosłych', S.user.lists.find(l => l.name === 'Wklejone')?.items, ['tv:1502', 'movie:209', 'movie:208']);
   ok('wklejone: nieznalezione', V.ui.imdb.wynik.pominiete, ['Rome 2005', 'Nie ma takiego']);
-  await klik('.wynik .akcje a', 200); await klik('[data-a=usun-liste]', 200); delete S.user.shows[1502];
+
+  // Wybór istniejącej listy zamiast wpisywania nazwy
+  const wklej = async (lista, nazwa, tekst) => {
+    await idz('#/moje'); await idz('#/imdb'); const w = q('#lista-imdb'); w.value = lista; w.dispatchEvent(new Event('change', { bubbles: true }));
+    const ukryte = !q('#nazwa-imdb').checkVisibility(); q('#nazwa-imdb').value = nazwa; q('#wklejone').value = tekst; await klik('[data-f=wklejone] button', 1000); return ukryte;
+  };
+  const lWkl = S.user.lists.find(l => l.name === 'Wklejone'), ileList = S.user.lists.length;
+  await idz('#/moje'); await idz('#/imdb');
+  ok('wybór listy: wszystkie listy i nowa', [[...q('#lista-imdb').options].map(o => o.value), q('#lista-imdb').value], [['', ...S.user.lists.map(l => l.id)], '']);
+  ok('wybór listy: pole nazwy znika', await wklej(lWkl.id, 'Literówka', 'Black Sails 2014'), true);
+  ok('wybór listy: dodane do wybranej', [lWkl.items.at(-1), V.ui.imdb.wynik.nazwa, S.user.lists.length], ['tv:1500', 'Wklejone', ileList]);
+  ok('nowa lista: pole nazwy widać', await wklej('', ' wklejone ', 'Pose 2018'), false);
+  ok('nowa lista: ta sama nazwa inną wielkością liter', [lWkl.items.at(-1), S.user.lists.length], ['tv:1501', ileList]);
+  await wklej('', 'Całkiem nowa', 'Pose 2018'); ok('nowa lista: powstaje', S.user.lists.at(-1).name, 'Całkiem nowa');
+  await klik('.wynik .akcje a', 200); await klik('[data-a=usun-liste]', 200);
+  await idz(`#/lista/${lWkl.id}`); await klik('[data-a=usun-liste]', 200); for (const n of [1500, 1501, 1502]) delete S.user.shows[n];
 
   // Wyszukiwanie i polecenia
   await idz('#/odkrywaj', 1200);

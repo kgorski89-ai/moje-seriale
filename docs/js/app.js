@@ -351,7 +351,7 @@ const formularze = {
   nic() { document.activeElement?.blur(); },
   wklejone(f) {
     const poz = pozycjeTekst(f.tytuly.value);
-    if (poz.length) wczytajListe((nazwa, postep) => naListe(poz, nazwa, postep));
+    if (poz.length) wczytajListe((cel, postep) => naListe(poz, cel, postep));
   },
   'nowa-lista'(f) {
     const n = f.nazwa.value.trim(); if (!n) return;
@@ -360,11 +360,12 @@ const formularze = {
 };
 
 async function wczytajListe(fn) {
-  const nazwa = $('#nazwa-imdb').value.trim() || 'Moja lista', tekst = $('#wklejone').value;
-  const pokaz = stan => { ui.imdb = { nazwa, tekst, ...stan }; if (trasa()[0] === 'imdb') rysuj(); };
+  const lista = $('#lista-imdb')?.value, tekst = $('#wklejone').value;
+  const nazwa = S.user.lists.find(l => l.id === lista)?.name ?? ($('#nazwa-imdb').value.trim() || 'Moja lista');
+  const pokaz = stan => { ui.imdb = { lista, nazwa, tekst, ...stan }; if (trasa()[0] === 'imdb') rysuj(); };
   if (!S.set.tmdbKey) return pokaz({ blad: 'Najpierw zapisz klucz TMDB na ekranie startowym.' });
   pokaz({ trwa: true });
-  try { pokaz({ wynik: await fn(nazwa, (zrobione, razem) => pokaz({ trwa: true, zrobione, razem })) }); }
+  try { pokaz({ wynik: await fn({ id: lista, nazwa }, (zrobione, razem) => pokaz({ trwa: true, zrobione, razem })) }); }
   catch (e) { pokaz({ blad: e.message }); }
   pelnaSynchronizacja();
 }
@@ -376,7 +377,7 @@ const pliki = {
     try { ui.import = { wynik: await importuj(lista) }; } catch (e) { ui.import = { blad: e.message }; }
     rysuj(); pelnaSynchronizacja();
   },
-  imdb([p]) { wczytajListe((nazwa, postep) => importujImdb(p, nazwa, postep)); },
+  imdb([p]) { wczytajListe((cel, postep) => importujImdb(p, cel, postep)); },
   async kopia([p]) {
     try {
       const b = JSON.parse(await p.text());
@@ -421,6 +422,7 @@ document.addEventListener('change', e => {
     const [typ, id] = t.dataset.n.split(':'), tekst = t.value.trim();
     if (tekst || wpis(typ, id)) { zapewnijWpis(typ, id).note = tekst || undefined; usunPusty(typ, id); zapisz(); }
   }
+  if (t.id === 'lista-imdb') { $('#nowa-nazwa').hidden = !!t.value; if (!t.value) $('#nazwa-imdb').focus(); }
   if (t.dataset.z === 'email') { zapiszUstawienia({ email: t.checked }); K.kopia().catch(x => powiedz(x.message)); }
   if (t.dataset.l) {
     const l = S.user.lists.find(x => x.id === t.dataset.l), k = t.dataset.k, [typ, id] = k.split(':');

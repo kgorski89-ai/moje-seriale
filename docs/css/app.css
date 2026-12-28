@@ -18,7 +18,7 @@ h3 { font-size: 15px; font-weight: 650; color: var(--cichy); margin: 20px 0 8px;
 small { font-size: 14px; color: var(--cichy); }
 a { color: inherit; }
 p a, .kroki a { color: var(--akcent); }
-button, input, textarea { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 3px solid var(--akcent); outline-offset: 2px; border-radius: 6px; }
 .ik { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
@@ -165,13 +165,14 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .oceny button { min-height: 48px; padding: 6px 10px; border-radius: 12px; background: var(--pole); border: 1px solid var(--linia); font-size: 15px; line-height: 1.2; }
 .oceny [aria-pressed=true] { background: var(--akcent); border-color: var(--akcent); color: var(--na-akcencie); font-weight: 700; }
 .notatka { display: grid; gap: 8px; margin: 16px 0 8px; font-size: 15px; color: var(--cichy); }
-textarea, .pole-guzik input { background: var(--pole2); border: 1px solid var(--linia); border-radius: 12px; padding: 11px 14px; color: var(--tekst); width: 100%; font-size: 16px; resize: vertical; }
+textarea, .pole-guzik input, .pole-guzik select { background: var(--pole2); border: 1px solid var(--linia); border-radius: 12px; padding: 11px 14px; color: var(--tekst); width: 100%; font-size: 16px; resize: vertical; }
 ::placeholder { color: var(--cichy); opacity: 1; }
 
 .pole-guzik { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 16px 0; }
 .pole-guzik label:not(.guzik) { grid-column: 1 / -1; font-size: 15px; color: var(--cichy); }
 .pole-guzik .blad { grid-column: 1 / -1; }
-.pole-guzik.pion input { grid-column: 1 / -1; }
+.pole-guzik.pion :is(input, select) { grid-column: 1 / -1; }
+.pole-guzik[hidden] { display: none; }
 .pole-guzik.pion .guzik { justify-self: start; margin-top: 6px; }
 .przelacznik { display: flex; align-items: center; gap: 12px; min-height: 48px; }
 .przelacznik input { width: 22px; height: 22px; accent-color: var(--akcent); flex: none; }
