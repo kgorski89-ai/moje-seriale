@@ -1,0 +1,242 @@
+// Połączenie z bazą TMDB: wyszukiwanie, odcinki, premiery, dostępność.
+import { TMDB, JEZYK, KRAJ } from './config.js';
+import { S, zapiszKatalog, usunZKatalogu, zapisz, wpis } from './store.js';
+import { dzis } from './logic.js';
+
+export class BladTmdb extends Error {
+  constructor(kod, tekst) { super(tekst); this.kod = kod; }
+}
+
+const czekaj = ms => new Promise(r => setTimeout(r, ms));
+
+export async function api(sciezka, parametry = {}, klucz = S.set.tmdbKey) {
+  if (!klucz) throw new BladTmdb('BRAK_KLUCZA', 'Brakuje klucza TMDB.');
+  const u = new URL(TMDB + sciezka, location.href);
+  const p = { language: JEZYK, ...parametry };
+  const naglowki = { accept: 'application/json' };
+  if (klucz.length > 60) naglowki.Authorization = `Bearer ${klucz}`; else p.api_key = klucz;
+  for (const [k, v] of Object.entries(p)) if (v != null) u.searchParams.set(k, v);
+  for (let proba = 0; ; proba++) {
+    let r;
+    try { r = await fetch(u, { headers: naglowki }); }
+    catch { throw new BladTmdb('SIEC', 'Brak połączenia z internetem.'); }
+    if (r.ok) return r.json();
+    if ((r.status === 429 || r.status >= 500) && proba < 3) {
+      await czekaj((Number(r.headers.get('retry-after')) || 2 ** proba) * 1000);
+      continue;
+    }
+    if (r.status === 401) throw new BladTmdb('KLUCZ', 'TMDB nie przyjmuje tego klucza.');
+    if (r.status === 404) throw new BladTmdb('NIE_MA', 'TMDB nie ma już tej pozycji.');
+    throw new BladTmdb('INNY', `TMDB zwróciło błąd ${r.status}.`);
+  }
+}
+
+const rok = d => (d ? Number(d.slice(0, 4)) : null);
+const lacinski = t => /[a-ząćęłńóśźż]/i.test(t ?? '') || !/\p{L}/u.test(t ?? '');
+
+// Krótki opis pozycji z wyników wyszukiwania i list.
+export function skrot(x, typ = x.media_type) {
+  const data = typ === 'tv' ? x.first_air_date : x.release_date;
+  const lokalny = typ === 'tv' ? x.name : x.title;
+  const oryg = typ === 'tv' ? x.original_name : x.original_title;
+  return {
+    typ, id: x.id, title: lokalny || oryg, year: rok(data), release: data || null,
+    poster: x.poster_path ?? null, genres: x.genre_ids ?? [], overview: x.overview ?? '',
+    vote: x.vote_average ?? 0, votes: x.vote_count ?? 0,
+  };
+}
+
+function dostepnosc(wynik) {
+  const p = wynik?.['watch/providers']?.results?.[KRAJ];
+  if (!p) return null;
+  const skroc = l => (l ?? []).map(x => ({ id: x.provider_id, name: x.provider_name, logo: x.logo_path }));
+  return { abo: skroc([...(p.flatrate ?? []), ...(p.free ?? []), ...(p.ads ?? [])]), wyp: skroc(p.rent), kup: skroc(p.buy) };
+}
+
+async function uzupelnijPoAngielsku(sciezka, d, pole) {
+  if (d.overview && lacinski(d[pole])) return;
+  try {
+    const en = await api(sciezka, { language: 'en-US' });
+    d.overview ||= en.overview;
+    if (!lacinski(d[pole])) d[pole] = en[pole];
+  } catch { /* opis jest dodatkiem */ }
+}
+
+export async function pobierzSerial(id) {
+  const d = await api(`/tv/${id}`, { append_to_response: 'watch/providers' });
+  await uzupelnijPoAngielsku(`/tv/${id}`, d, 'name');
+  const numery = (d.seasons ?? []).map(s => s.season_number);
+  const sezony = [];
+  for (let i = 0; i < numery.length; i += 20) {
+    const czesc = numery.slice(i, i + 20);
+    const r = await api(`/tv/${id}`, { append_to_response: czesc.map(n => `season/${n}`).join(',') });
+    for (const n of czesc) {
+      const s = r[`season/${n}`];
+      if (!s?.episodes) continue;
+      sezony.push({
+        n, name: s.name,
+        eps: s.episodes.map(e => ({ n: e.episode_number, name: e.name, air: e.air_date || null, rt: e.runtime ?? null })),
+      });
+    }
+  }
+  sezony.sort((a, b) => a.n - b.n);
+  const c = {
+    typ: 'tv', id, at: Date.now(), title: d.name, origTitle: d.original_name, overview: d.overview,
+    poster: d.poster_path, backdrop: d.backdrop_path, year: rok(d.first_air_date), release: d.first_air_date || null,
+    genres: (d.genres ?? []).map(g => g.id), ended: ['Ended', 'Canceled'].includes(d.status),
+    canceled: d.status === 'Canceled', runtime: d.episode_run_time?.[0] ?? null,
+    network: d.networks?.[0]?.name ?? null, seasons: sezony, prov: dostepnosc(d), vote: d.vote_average, votes: d.vote_count,
+  };
+  await zapiszKatalog(`tv:${id}`, c);
+  przepisz('tv', id, c);
+  return c;
+}
+
+// Typy premier w TMDB: 3 = kina, 2 = kina (ograniczona), 4 = internet, 6 = telewizja.
+function premieraPL(d) {
+  const lista = d.release_dates?.results?.find(r => r.iso_3166_1 === KRAJ)?.release_dates ?? [];
+  const pierwsza = typy => lista.filter(x => typy.includes(x.type)).map(x => x.release_date.slice(0, 10)).sort()[0] ?? null;
+  return { kino: pierwsza([2, 3]), online: pierwsza([4, 6]) };
+}
+
+export async function pobierzFilm(id) {
+  const d = await api(`/movie/${id}`, { append_to_response: 'watch/providers,release_dates' });
+  await uzupelnijPoAngielsku(`/movie/${id}`, d, 'title');
+  const pl = premieraPL(d);
+  const c = {
+    typ: 'movie', id, at: Date.now(), title: d.title, origTitle: d.original_title, overview: d.overview,
+    poster: d.poster_path, backdrop: d.backdrop_path, year: rok(d.release_date),
+    release: pl.kino ?? pl.online ?? (d.release_date || null), online: pl.online, releasePL: Boolean(pl.kino || pl.online),
+    genres: (d.genres ?? []).map(g => g.id), runtime: d.runtime || null, prov: dostepnosc(d),
+    vote: d.vote_average, votes: d.vote_count,
+  };
+  await zapiszKatalog(`movie:${id}`, c);
+  przepisz('movie', id, c);
+  return c;
+}
+
+export const pobierz = (typ, id) => (typ === 'tv' ? pobierzSerial(Number(id)) : pobierzFilm(Number(id)));
+
+// Tytuł, plakat i daty w bibliotece mają nadążać za katalogiem.
+function przepisz(typ, id, c) {
+  const w = wpis(typ, id);
+  if (!w) return;
+  Object.assign(w, { title: c.title, year: c.year, poster: c.poster, genres: c.genres });
+  if (typ === 'tv') w.ended = c.ended; else { w.release = c.release; w.runtime = c.runtime; }
+  zapisz({ zmianaUzytkownika: false });
+}
+
+const GODZ = 36e5, DOBA = 24 * GODZ;
+
+function nieswieze(typ, w) {
+  const c = S.cat.get(`${typ}:${w.id}`);
+  if (!c) return true;
+  const wiek = Date.now() - c.at;
+  if (typ === 'tv') {
+    const aktywny = ['watching', 'planned'].includes(w.status) && !c.ended;
+    return wiek > (aktywny ? 20 * GODZ : 30 * DOBA);
+  }
+  const swiezyFilm = w.status === 'planned' && (!c.release || c.release > dzis(new Date(Date.now() - 90 * DOBA)));
+  return wiek > (swiezyFilm ? 2 * DOBA : 90 * DOBA);
+}
+
+export const sync = { trwa: false, zrobione: 0, razem: 0, bledy: 0 };
+
+// Dociąga brakujące i nieświeże informacje. Można przerwać w dowolnej chwili – następnym razem dokończy.
+export async function synchronizuj(postep = () => {}) {
+  if (sync.trwa || !S.set.tmdbKey || !navigator.onLine) return;
+  const kolejka = [
+    ...Object.values(S.user.shows).filter(w => nieswieze('tv', w)).map(w => ['tv', w.id]),
+    ...Object.values(S.user.movies).filter(w => nieswieze('movie', w)).map(w => ['movie', w.id]),
+  ];
+  Object.assign(sync, { trwa: true, zrobione: 0, razem: kolejka.length, bledy: 0 });
+  let stop = false;
+  try {
+    const robotnik = async () => {
+      while (kolejka.length && !stop) {
+        const [typ, id] = kolejka.shift();
+        try { await pobierz(typ, id); }
+        catch (e) {
+          if (['SIEC', 'KLUCZ'].includes(e.kod)) { stop = true; return; }
+          sync.bledy++;
+        }
+        sync.zrobione++;
+        postep();
+      }
+    };
+    await Promise.all([1, 2, 3, 4].map(robotnik));
+    await posprzataj();
+  } finally {
+    sync.trwa = false;
+    postep();
+  }
+}
+
+// Podglądane, ale nigdy niedodane tytuły znikają po 30 dniach.
+async function posprzataj() {
+  const stare = [];
+  for (const [k, v] of S.cat) {
+    const [typ, id] = k.split(':');
+    if (typ === 'rec' ? Date.now() - v.at > 30 * DOBA : !wpis(typ, id) && Date.now() - v.at > 30 * DOBA) stare.push(k);
+  }
+  if (stare.length) await usunZKatalogu(stare);
+}
+
+export async function szukaj(q) {
+  const r = await api('/search/multi', { query: q, include_adult: false });
+  return r.results.filter(x => ['tv', 'movie'].includes(x.media_type)).map(x => skrot(x));
+}
+
+export async function polecenia(typ, id) {
+  const k = `rec:${typ}:${id}`;
+  const c = S.cat.get(k);
+  if (c && Date.now() - c.at < 7 * DOBA) return c.items;
+  const r = await api(`/${typ}/${id}/recommendations`);
+  const items = r.results.map(x => ({ ...skrot(x, typ), overview: '' }));
+  await zapiszKatalog(k, { at: Date.now(), items });
+  return items;
+}
+
+export async function zapowiedzi() {
+  const od = dzis(new Date(Date.now() + DOBA)), doD = dzis(new Date(Date.now() + 200 * DOBA));
+  const [f, s] = await Promise.all([
+    api('/discover/movie', {
+      region: KRAJ, 'release_date.gte': od, 'release_date.lte': doD, with_release_type: '2|3', sort_by: 'popularity.desc',
+    }),
+    api('/discover/tv', { 'first_air_date.gte': od, 'first_air_date.lte': doD, sort_by: 'popularity.desc' }),
+  ]);
+  return { filmy: f.results.map(x => skrot(x, 'movie')), seriale: s.results.map(x => skrot(x, 'tv')) };
+}
+
+export async function popularne() {
+  const [s, f] = await Promise.all([api('/trending/tv/week'), api('/trending/movie/week')]);
+  return { seriale: s.results.map(x => skrot(x, 'tv')), filmy: f.results.map(x => skrot(x, 'movie')) };
+}
+
+const opisy = new Map();
+export async function opisyOdcinkow(id, sezon) {
+  const k = `${id}/${sezon}`;
+  if (!opisy.has(k)) {
+    const wez = async language => Object.fromEntries(
+      (await api(`/tv/${id}/season/${sezon}`, { language })).episodes.map(e => [e.episode_number, e.overview]));
+    const pl = await wez(JEZYK);
+    if (Object.values(pl).some(o => !o)) {
+      const en = await wez('en-US');
+      for (const n in pl) pl[n] ||= en[n];
+    }
+    opisy.set(k, pl);
+  }
+  return opisy.get(k);
+}
+
+export async function znajdzPoZewnetrznymId(ids, typ) {
+  for (const [pole, zrodlo] of [['imdb', 'imdb_id'], ['tvdb', 'tvdb_id']]) {
+    if (!ids?.[pole]) continue;
+    const r = await api(`/find/${encodeURIComponent(ids[pole])}`, { external_source: zrodlo });
+    const t = (typ === 'tv' ? r.tv_results : r.movie_results)?.[0];
+    if (t) return t.id;
+  }
+  return null;
+}
+
+export const sprawdzKlucz = klucz => api('/configuration', {}, klucz);
