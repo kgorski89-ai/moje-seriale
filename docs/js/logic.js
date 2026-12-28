@@ -107,41 +107,81 @@ export function bezDaty(user, cat, d = dzis()) {
 }
 
 const ostatnio = w => Math.max(0, ...Object.values(w.seen ?? {}).flatMap(s => Object.values(s)), w.seenAt ?? 0);
-const widziany = (typ, w) => (typ === 'tv' ? Object.keys(w.seen ?? {}).length > 0 : w.status === 'watched');
-
-// Które z moich tytułów mają podpowiadać kolejne. Zestaw zmienia się codziennie.
-export function ziarna(user, typ, ileMax = 8, d = dzis()) {
-  const wszystkie = Object.values(typ === 'tv' ? user.shows : user.movies)
-    .filter(w => widziany(typ, w) && w.status !== 'dropped' && (w.rating ?? 3) >= 3)
-    .map(w => ({ w, typ, waga: w.rating === 4 ? 3 : w.rating === 3 ? 1.6 : 1, ts: ostatnio(w) }))
-    .sort((a, b) => b.waga - a.waga || b.ts - a.ts)
-    .slice(0, ileMax * 4);
-  const los = id => { let h = 7; for (const z of `${d}${id}`) h = (h * 31 + z.charCodeAt(0)) >>> 0; return h / 2 ** 32; };
-  return wszystkie.map(z => ({ ...z, k: z.waga * (0.5 + los(z.w.id)) })).sort((a, b) => b.k - a.k).slice(0, ileMax);
-}
-
-export function gustGatunkowy(user) {
-  const g = {};
-  const dodaj = (w, typ) => {
-    const v = w.status === 'dropped' ? -1 : { 1: -2, 2: 0, 3: 1, 4: 2 }[w.rating] ?? (widziany(typ, w) ? 0.5 : 0);
-    for (const id of w.genres ?? []) g[id] = (g[id] ?? 0) + v;
-  };
-  Object.values(user.shows).forEach(w => dodaj(w, 'tv'));
-  Object.values(user.movies).forEach(w => dodaj(w, 'movie'));
-  const max = Math.max(1, ...Object.values(g).map(Math.abs));
-  for (const k in g) g[k] /= max;
-  return g;
-}
-
 const srednia = l => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0);
 
-export function dopasowanie(x, gust) {
-  return srednia((x.genres ?? []).map(g => gust[g] ?? 0));
+// ───────── Polecenia ─────────
+// Zasada: „jeśli lubię, to oglądam”. 80 ze 100 punktów zależy od oglądania,
+// a brak oceny niczego nie obniża.
+export const WAGI = { podobienstwo: 0.55, gatunki: 0.25, oceny: 0.10, widzowie: 0.10 };
+
+// Jak bardzo tytuł mnie wciągnął: 1 = obejrzany w całości lub na bieżąco, poniżej zera = porzucony.
+export function wciagniecie(typ, w, c, d = dzis()) {
+  if (typ === 'movie') return w.status === 'watched' ? Math.min(1.5, 1 + 0.25 * ((w.plays || 1) - 1)) : 0;
+  const n = Object.entries(w.seen ?? {}).reduce((x, [s, e]) => x + (s === '0' ? 0 : Object.keys(e).length), 0);
+  if (w.status === 'dropped') return -0.5;
+  if (!n) return 0;
+  const p = c && postep(w, c, d);
+  if (p && !p.nast) return 1;
+  const czesc = p?.wyem ? p.ob / p.wyem : 0;
+  const dawno = p?.ts > 0 && p.ts < new Date(`${plusDni(d, -120)}T00:00:00`).getTime() / 1000;
+  // Najwyżej dwa odcinki i kilka miesięcy ciszy: spróbowane, nie wciągnęło.
+  if (n <= 2 && czesc < 0.5 && dawno) return -0.25;
+  return (0.4 + 0.6 * Math.min(1, Math.max(czesc, n / 20))) * (w.status === 'paused' ? 0.6 : 1);
+}
+
+// Seriale i filmy mają w TMDB częściowo inne gatunki; sprowadzamy je do wspólnych.
+const WSPOLNE = { 10759: [28, 12], 10765: [878, 14], 10768: [10752] };
+const gatunkiWspolne = x => [...new Set((x.genres ?? []).flatMap(g => WSPOLNE[g] ?? [g]))];
+
+const wszystkieTytuly = user => [...Object.values(user.shows).map(w => ['tv', w]), ...Object.values(user.movies).map(w => ['movie', w])];
+const doJedynki = g => { const max = Math.max(...Object.values(g).map(Math.abs), 1e-9); for (const k in g) g[k] /= max; return g; };
+
+function godziny(typ, w, c) {
+  if (typ === 'movie') return (w.runtime || c?.runtime || 105) / 60;
+  const n = Object.values(w.seen ?? {}).reduce((x, e) => x + Object.keys(e).length, 0);
+  return (Math.max(n, 1) * (c?.runtime || srednia(odcinki(c).map(e => e.rt).filter(Boolean)) || 42)) / 60;
+}
+
+// Ulubione gatunki według czasu oglądania. Pierwiastek pilnuje, by jeden długi serial nie zdominował reszty.
+export function gustZOgladania(user, cat, d = dzis()) {
+  const g = {};
+  for (const [typ, w] of wszystkieTytuly(user)) {
+    const c = cat.get(`${typ}:${w.id}`), v = wciagniecie(typ, w, c, d);
+    if (v) for (const id of gatunkiWspolne(w)) g[id] = (g[id] ?? 0) + v * Math.sqrt(godziny(typ, w, c));
+  }
+  return doJedynki(g);
+}
+
+// Osobno gust z ocen. Bez ocen jest pusty, więc nie zmienia wyniku.
+export function gustZOcen(user) {
+  const g = {};
+  for (const [, w] of wszystkieTytuly(user)) if (w.rating) for (const id of gatunkiWspolne(w)) g[id] = (g[id] ?? 0) + { 1: -1, 2: 0, 3: 0.5, 4: 1 }[w.rating];
+  return doJedynki(g);
+}
+
+export const dopasowanie = (x, gust) => srednia(gatunkiWspolne(x).map(g => gust[g] ?? 0));
+
+// Tytuły, do których szukamy podobnych: te, które wciągnęły, chętniej z ostatnich lat.
+// Zestaw zmienia się codziennie. Pomijamy tylko te, przy których wprost jest „Nie podoba mi się”.
+export function ziarna(user, typ, cat, ileMax = 12, d = dzis()) {
+  const teraz = new Date(`${d}T12:00:00`).getTime() / 1000;
+  const los = id => { let h = 7; for (const z of `${d}${id}`) h = (h * 31 + z.charCodeAt(0)) >>> 0; return h / 2 ** 32; };
+  return Object.values(typ === 'tv' ? user.shows : user.movies)
+    .filter(w => w.rating !== 1)
+    .map(w => {
+      const ts = ostatnio(w), lata = ts ? Math.max(0, teraz - ts) / 31557600 : 2;
+      return { w, typ, waga: wciagniecie(typ, w, cat.get(`${typ}:${w.id}`), d) * (0.6 + 0.4 * 0.7 ** lata) };
+    })
+    .filter(z => z.waga > 0)
+    .sort((a, b) => b.waga - a.waga)
+    .slice(0, ileMax * 4)
+    .map(z => ({ ...z, k: z.waga * (0.6 + 0.8 * los(z.w.id)) }))
+    .sort((a, b) => b.k - a.k).slice(0, ileMax);
 }
 
 // pary: [{ ziarno, items }]
-export function ulozPolecenia(user, pary, typ, limit = 18) {
-  const gust = gustGatunkowy(user);
+export function ulozPolecenia(user, cat, pary, typ, limit = 18, d = dzis()) {
+  const gust = gustZOgladania(user, cat, d), oceny = gustZOcen(user);
   const moje = typ === 'tv' ? user.shows : user.movies;
   const pkt = new Map();
   for (const { ziarno, items } of pary) {
@@ -154,8 +194,13 @@ export function ulozPolecenia(user, pary, typ, limit = 18) {
       pkt.set(x.id, p);
     });
   }
+  const max = Math.max(...[...pkt.values()].map(p => p.suma), 1e-9);
   return [...pkt.values()]
-    .map(p => ({ ...p.x, bo: p.bo, pkt: p.suma + 1.2 * dopasowanie(p.x, gust) + (p.x.votes > 50 ? (p.x.vote - 6) / 5 : -0.3) }))
+    .map(p => ({
+      ...p.x, bo: p.bo,
+      pkt: WAGI.podobienstwo * (p.suma / max) + WAGI.gatunki * dopasowanie(p.x, gust) + WAGI.oceny * dopasowanie(p.x, oceny)
+        + WAGI.widzowie * (p.x.votes > 50 ? Math.min(1, Math.max(0, (p.x.vote - 5) / 4)) : 0.3),
+    }))
     .sort((a, b) => b.pkt - a.pkt).slice(0, limit);
 }
 

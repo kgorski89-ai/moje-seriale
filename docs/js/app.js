@@ -71,17 +71,17 @@ async function wczytajOdkrywaj() {
   if (!S.set.tmdbKey || ui.ladujeOdkrywaj) return;
   ui.ladujeOdkrywaj = true; ui.blad = null;
   const probuj = async fn => { try { await fn(); odswiezOdkrywaj(); } catch (e) { ui.blad = e.message; } };
-  const stan = `${dzis()}/${liczbaObejrzanych()}`;
+  const stan = `${dzis()}/${S.user.updatedAt}`;
   await Promise.all([
     !ui.zap && probuj(async () => { ui.zap = await zapowiedzi(); }),
     !ui.pop && probuj(async () => { ui.pop = await popularne(); }),
     recDla !== stan && probuj(async () => {
       const wynik = {};
       for (const typ of ['tv', 'movie']) {
-        const pary = await Promise.all(ziarna(S.user, typ).map(async ziarno => {
+        const pary = await Promise.all(ziarna(S.user, typ, S.cat).map(async ziarno => {
           try { return { ziarno, items: await polecenia(typ, ziarno.w.id) }; } catch { return { ziarno, items: [] }; }
         }));
-        wynik[typ] = ulozPolecenia(S.user, pary, typ);
+        wynik[typ] = ulozPolecenia(S.user, S.cat, pary, typ);
       }
       ui.rec = wynik; recDla = stan;
     }),
@@ -359,6 +359,7 @@ async function pelnaSynchronizacja() {
     const el = $('#sync'); if (el) wstaw(el, W.pasekSync());
     if (++n % 20 === 0 && trasa()[0] === '') rysuj();
   });
+  if (n > 1) recDla = null; // świeże dane o odcinkach mogą zmienić polecenia
   if (n && ['', 'kalendarz', 'moje'].includes(trasa()[0])) rysuj();
 }
 

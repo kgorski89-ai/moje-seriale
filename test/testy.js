@@ -1,7 +1,8 @@
 // Testy w przeglądarce: otwórz podgląd (test/serwer.py), a w konsoli wpisz:
 //   (await import('/test/testy.js')).default()
 export default async function testy() {
-  const { S } = await import('/js/store.js');
+  const { S, zapiszUstawienia } = await import('/js/store.js');
+  await zapiszUstawienia({ tmdbKey: 'test' }); // klucz przyjmowany tylko przez test/serwer.py
   const L = await import('/js/logic.js');
   const cz = ms => new Promise(r => setTimeout(r, ms));
   const q = s => document.querySelector(s), klik = async (s, ms = 60) => { const e = typeof s === 'string' ? q(s) : s; if (!e) throw new Error(`brak ${s}`); e.click(); await cz(ms); };

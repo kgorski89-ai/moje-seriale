@@ -142,7 +142,7 @@ const kafel = (x, { plus = true, ukryj = false } = {}) => {
   const w = wpis(x.typ, x.id);
   return html`<li class="kafel">
     <a href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.id}">${plakat(x)}<strong>${x.title}</strong>
-      <small>${x.bo ? `Bo lubisz: ${x.bo}` : x.zapowiedz ? data(x.release) : [x.year, x.typ === 'movie' ? 'film' : 'serial'].filter(Boolean).join(', ')}</small></a>
+      <small>${x.bo ? `Podobne do: ${x.bo}` : x.zapowiedz ? data(x.release) : [x.year, x.typ === 'movie' ? 'film' : 'serial'].filter(Boolean).join(', ')}</small></a>
     ${plus && html`<button class="rog ${w?.status ? 'jest' : ''}" data-a="obserwuj" data-typ="${x.typ}" data-id="${x.id}"
       aria-label="${w?.status ? `${x.title}: jest w bibliotece` : `Obserwuj ${x.title}`}">${ik(w?.status ? 'ptaszek' : 'plus')}</button>`}
     ${ukryj && html`<button class="ukryj" data-a="ukryj" data-typ="${x.typ}" data-id="${x.id}" aria-label="Nie polecaj: ${x.title}">Nie polecaj</button>`}
@@ -237,7 +237,7 @@ function widokStaty() {
       <div><dt>W tym ukończone</dt><dd>${r.ukonczone}</dd></div><div><dt>Filmy</dt><dd>${r.filmy.toLocaleString('pl-PL')}</dd></div>
     </dl>
     ${r.najdluzej.length > 0 && html`<h2>Najwięcej czasu</h2>${slupki(r.najdluzej.slice(0, 8).map(x => ({ n: x.title, v: x.min })), v => `${Math.max(1, godz(v))} godz.`)}`}
-    ${gat.length > 0 && html`<h2>Ulubione gatunki</h2>${slupki(gat, v => ile(v, 'tytuł', 'tytuły', 'tytułów'))}`}
+    ${gat.length > 0 && html`<h2>Najczęściej oglądane gatunki</h2>${slupki(gat, v => ile(v, 'tytuł', 'tytuły', 'tytułów'))}`}
     ${oceny.some(o => o.v) && html`<h2>Twoje oceny</h2>${slupki(oceny, v => v)}`}`;
 }
 
