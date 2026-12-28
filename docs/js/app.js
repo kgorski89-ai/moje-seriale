@@ -1,9 +1,12 @@
 import {
   S, wczytaj, zapisz, odswiezZDysku, zapiszUstawienia, zapewnijWpis, wpis, kat, zbior, teraz, liczbaObejrzanych,
 } from './store.js';
-import { pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, sprawdzKlucz } from './tmdb.js';
-import { odcinki, wyemitowany, obejrzany, postep, kod, ile, ziarna, ulozPolecenia, dzis } from './logic.js';
-import { importuj, nowyIdListy, usunPusty } from './importer.js';
+import { pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, sprawdzKlucz, odkryj, poTytulach } from './tmdb.js';
+import {
+  odcinki, wyemitowany, obejrzany, postep, kod, ile, ziarna, ulozPolecenia, dzis, gustZOgladania, gatunkiTmdb, ukryteTytuly, OKRESY,
+} from './logic.js';
+import { SEKCJE } from './sekcje.js';
+import { importuj, importujImdb, nowyIdListy, usunPusty } from './importer.js';
 import * as K from './backup.js';
 import * as W from './views.js';
 import { wstaw, html } from './html.js';
@@ -18,16 +21,23 @@ const trasa = () => location.hash.replace(/^#\/?/, '').split('/');
 const przewiniecia = new Map();
 const stos = [];
 
+// Podmienia treść, ale zachowuje wczytane plakaty (żeby nie migały) i przewinięcie rzędów w bok.
+const przewiniecieRzedow = new Map();
+function podmien(el, tresc) {
+  const obrazy = new Map([...el.querySelectorAll('img')].map(i => [i.src, i]));
+  for (const r of el.querySelectorAll('[data-rzad]')) przewiniecieRzedow.set(r.dataset.rzad, r.scrollLeft);
+  wstaw(el, tresc);
+  for (const i of el.querySelectorAll('img')) { const st = obrazy.get(i.src); if (st && st.className === i.className) { i.replaceWith(st); obrazy.delete(i.src); } }
+  for (const r of el.querySelectorAll('[data-rzad]')) r.scrollLeft = przewiniecieRzedow.get(r.dataset.rzad) ?? 0;
+}
+
 function rysuj() {
   const [a = '', b] = trasa();
   const widoki = {
     '': W.widokDalej, kalendarz: W.widokKalendarz, odkrywaj: W.widokOdkrywaj, moje: W.widokMoje, lista: () => W.widokLista(b),
-    serial: () => W.widokSerial(b), film: () => W.widokFilm(b), ustawienia: W.widokUstawienia, import: W.widokImport,
+    serial: () => W.widokSerial(b), film: () => W.widokFilm(b), ustawienia: W.widokUstawienia, import: W.widokImport, imdb: W.widokImdb,
   };
-  // Zachowujemy wczytane plakaty, żeby nie migały przy każdym odhaczeniu.
-  const obrazy = new Map([...ekran.querySelectorAll('img')].map(i => [i.src, i]));
-  wstaw(ekran, (widoki[a] ?? W.widokDalej)());
-  for (const i of ekran.querySelectorAll('img')) { const st = obrazy.get(i.src); if (st && st.className === i.className) { i.replaceWith(st); obrazy.delete(i.src); } }
+  podmien(ekran, (widoki[a] ?? W.widokDalej)());
   const glowna = ['', 'kalendarz', 'odkrywaj', 'moje'].includes(a) ? a : null;
   document.body.classList.toggle('bez-menu', !S.set.tmdbKey && a === '');
   for (const l of document.querySelectorAll('#menu a')) l.toggleAttribute('aria-current', l.dataset.m === glowna);
@@ -40,6 +50,7 @@ async function przejscie() {
   const [a = '', b] = trasa();
   if (a === 'polacz') return polaczZLinku(b);
   ui.bladSzczegolow = null;
+  if (a === 'imdb' && !ui.imdb?.trwa) ui.imdb = null;
   rysuj();
   scrollTo(0, wstecz ? przewiniecia.get(location.hash) ?? 0 : 0);
   if (a === 'serial' || a === 'film') wczytajSzczegoly(a === 'serial' ? 'tv' : 'movie', b);
@@ -64,27 +75,81 @@ async function wczytajSzczegoly(typ, id) {
 
 // ───────── Odkrywaj ─────────
 
-const odswiezOdkrywaj = () => { const el = $('#odkrywaj'); if (el) wstaw(el, W.trescOdkrywaj()); };
-let recDla = null;
+const odswiezOdkrywaj = () => { const el = $('#odkrywaj'); if (el) podmien(el, W.trescOdkrywaj()); };
+let recDla = null, recWTrakcie = null, zegarFiltrow;
+
+// Dawniej „Nie polecaj” zapisywało sam numer. Gatunki i rok odtwarzamy z wcześniej pobranych list.
+function uzupelnijUkryte() {
+  const brak = Object.keys(S.user.hidden).filter(k => S.user.hidden[k] === 1);
+  if (!brak.length) return;
+  const znane = new Map([...S.cat].filter(([k]) => k.startsWith('rec:')).flatMap(([, v]) => v.items.map(x => [`${x.typ}:${x.id}`, x])));
+  for (const k of brak) if (znane.has(k)) { const { genres, year } = znane.get(k); S.user.hidden[k] = { at: 0, genres, year }; }
+  zapisz({ zmianaUzytkownika: false });
+}
+
+async function wczytajPolecenia() {
+  const f = W.filtry(), stan = JSON.stringify([dzis(), S.user.updatedAt, f]);
+  if (recDla === stan || recWTrakcie === stan) return;
+  recWTrakcie = stan; recDla = null;
+  uzupelnijUkryte();
+  let blad = null;
+  const lubNic = p => p.catch(e => { if (e.kod !== 'NIE_MA') blad = e; return []; });
+  const gust = gustZOgladania(S.user, S.cat), okresy = OKRESY.filter(o => f.lata.includes(o.k));
+  const ulubione = Object.keys(gust).map(Number).filter(g => gust[g] > 0).sort((a, b) => gust[b] - gust[a]);
+  // Anime i animacje pomijamy, jeśli prawie ich nie oglądam i o nie nie proszę.
+  const bez = (gust[16] ?? 0) < 0.1 && !f.gat.includes(16) ? 16 : null;
+  const zrodla = {}, nowe = {};
+  const uloz = (typ, inne) => ulozPolecenia(S.user, S.cat, zrodla[typ].pary, typ, 300, dzis(), { inne, podobneDoUkrytych: zrodla[typ].zle });
+  const pokaz = () => { if (recWTrakcie !== stan) return false; ui.rec = { ...ui.rec, ...nowe }; odswiezOdkrywaj(); return true; };
+  ui.recTrwa = true; ui.blad = null;
+
+  await Promise.all(['tv', 'movie'].map(async typ => {
+    const gatunki = gatunkiTmdb(typ, f.gat.length ? f.gat : ulubione).slice(0, f.gat.length || 4);
+    const [pary, zle, inne] = await Promise.all([
+      Promise.all(ziarna(S.user, typ, S.cat).map(async ziarno => ({ ziarno, items: await lubNic(polecenia(typ, ziarno.w.id)) }))),
+      Promise.all(ukryteTytuly(S.user).filter(x => x.typ === typ).slice(0, 12).map(x => lubNic(polecenia(typ, x.id)))),
+      gatunki.length || (okresy.length && !f.gat.length) ? lubNic(odkryj(typ, { gatunki, bez }, okresy)) : [],
+    ]);
+    zrodla[typ] = { pary, zle };
+    nowe[typ] = uloz(typ, inne);
+  }));
+  if (!pokaz()) return;
+
+  for (const s of SEKCJE) {
+    const [a, b] = await Promise.all([
+      s.slowa ? lubNic(odkryj('tv', { gatunki: s.gatunki, slowa: s.slowa, bez }, okresy)) : [],
+      s.tytuly ? lubNic(poTytulach(s.k, s.tytuly)) : [],
+    ]);
+    const ids = new Set([...a, ...b].map(x => x.id));
+    nowe[s.k] = uloz('tv', [...a, ...b]).filter(x => ids.has(x.id));
+    if (!pokaz()) return;
+  }
+  ui.recTrwa = false; recWTrakcie = null;
+  // Po błędzie sieci spróbujemy jeszcze raz przy następnym wejściu.
+  recDla = blad ? null : stan;
+  if (blad && !ui.rec.tv.length && !ui.rec.movie.length) ui.blad = blad.message;
+  odswiezOdkrywaj();
+}
+
+function ustawFiltry(f) {
+  zapiszUstawienia({ filtry: f });
+  ui.ileRec = {}; ui.recTrwa = true;
+  document.querySelectorAll('[data-rzad]').forEach(r => { r.scrollLeft = 0; });
+  przewiniecieRzedow.clear();
+  odswiezOdkrywaj();
+  clearTimeout(zegarFiltrow);
+  zegarFiltrow = setTimeout(async () => { await wczytajPolecenia(); if (!recWTrakcie) { ui.recTrwa = false; odswiezOdkrywaj(); } }, 400);
+}
 
 async function wczytajOdkrywaj() {
-  if (!S.set.tmdbKey || ui.ladujeOdkrywaj) return;
+  if (!S.set.tmdbKey) return;
+  wczytajPolecenia();
+  if (ui.ladujeOdkrywaj) return;
   ui.ladujeOdkrywaj = true; ui.blad = null;
   const probuj = async fn => { try { await fn(); odswiezOdkrywaj(); } catch (e) { ui.blad = e.message; } };
-  const stan = `${dzis()}/${S.user.updatedAt}`;
   await Promise.all([
     !ui.zap && probuj(async () => { ui.zap = await zapowiedzi(); }),
     !ui.pop && probuj(async () => { ui.pop = await popularne(); }),
-    recDla !== stan && probuj(async () => {
-      const wynik = {};
-      for (const typ of ['tv', 'movie']) {
-        const pary = await Promise.all(ziarna(S.user, typ, S.cat).map(async ziarno => {
-          try { return { ziarno, items: await polecenia(typ, ziarno.w.id) }; } catch { return { ziarno, items: [] }; }
-        }));
-        wynik[typ] = ulozPolecenia(S.user, S.cat, pary, typ);
-      }
-      ui.rec = wynik; recDla = stan;
-    }),
   ]);
   ui.ladujeOdkrywaj = false;
   odswiezOdkrywaj();
@@ -104,7 +169,7 @@ function szukajZaChwile(q) {
   }, 300);
 }
 
-const skrotZListy = (typ, id) => [...(ui.wyniki ?? []), ...(ui.rec?.[typ] ?? []), ...(ui.zap?.filmy ?? []), ...(ui.zap?.seriale ?? []), ...(ui.pop?.seriale ?? []), ...(ui.pop?.filmy ?? [])]
+const skrotZListy = (typ, id) => [...(ui.wyniki ?? []), ...Object.values(ui.rec ?? {}).flat(), ...(ui.zap?.filmy ?? []), ...(ui.zap?.seriale ?? []), ...(ui.pop?.seriale ?? []), ...(ui.pop?.filmy ?? [])]
   .find(x => x.typ === typ && String(x.id) === String(id));
 
 // ───────── Dymek z „Cofnij” i okna ─────────
@@ -214,11 +279,18 @@ const akcje = {
     zmien(typ, id, () => { delete zbior(typ)[id]; for (const l of S.user.lists) l.items = l.items.filter(k => k !== `${typ}:${id}`); }, 'Usunięto z biblioteki');
   },
   ukryj({ typ, id }) {
-    S.user.hidden[`${typ}:${id}`] = 1; zapisz();
-    const x = ui.rec[typ].find(y => String(y.id) === id), i = ui.rec[typ].indexOf(x);
-    ui.rec[typ].splice(i, 1); odswiezOdkrywaj();
-    powiedz('Nie będę polecać tego tytułu', { n: 'Cofnij', fn: () => { delete S.user.hidden[`${typ}:${id}`]; ui.rec[typ].splice(i, 0, x); zapisz(); odswiezOdkrywaj(); } });
+    const k = `${typ}:${id}`, { genres, year } = skrotZListy(typ, id);
+    S.user.hidden[k] = { at: teraz(), genres, year }; zapisz(); odswiezOdkrywaj();
+    powiedz('Zapamiętane. Podobnych też będzie mniej.', { n: 'Cofnij', fn: () => { delete S.user.hidden[k]; zapisz(); odswiezOdkrywaj(); } });
   },
+  wiecej({ k, n }) { ui.ileRec[k] = Number(n); rysuj(); },
+  filtr({ k, v }) {
+    const f = structuredClone(W.filtry()), w = k === 'gat' ? Number(v) : v;
+    f[k] = f[k].includes(w) ? f[k].filter(x => x !== w) : [...f[k], w];
+    ustawFiltry(f);
+  },
+  'wyczysc-filtry'() { ustawFiltry({ gat: [], lata: [] }); },
+  'zamknij-filtry'() { ui.panelFiltrow = false; odswiezOdkrywaj(); scrollTo(0, 0); },
 
   zakladka({ k }) { ui.moje.zakladka = k; ui.moje.szuk = ''; rysuj(); },
   grupa({ k }) { ui.moje[ui.moje.zakladka === 'tv' ? 'grupaTv' : 'grupaFilm'] = k; rysuj(); },
@@ -290,6 +362,15 @@ const pliki = {
     try { ui.import = { wynik: await importuj(lista) }; } catch (e) { ui.import = { blad: e.message }; }
     rysuj(); pelnaSynchronizacja();
   },
+  async imdb([p]) {
+    const nazwa = $('#nazwa-imdb').value.trim() || 'Z IMDb';
+    if (!S.set.tmdbKey) { ui.imdb = { nazwa, blad: 'Najpierw zapisz klucz TMDB na ekranie startowym.' }; return rysuj(); }
+    const pokaz = stan => { ui.imdb = { nazwa, ...stan }; if (trasa()[0] === 'imdb') rysuj(); };
+    pokaz({ trwa: true });
+    try { pokaz({ wynik: await importujImdb(p, nazwa, (z, razem) => pokaz({ trwa: true, zrobione: z, razem })) }); }
+    catch (e) { pokaz({ blad: e.message }); }
+    pelnaSynchronizacja();
+  },
   async kopia([p]) {
     try {
       const b = JSON.parse(await p.text());
@@ -341,7 +422,7 @@ document.addEventListener('change', e => {
     zapisz();
   }
 });
-document.addEventListener('toggle', e => { if (e.target.dataset?.t === 'dawno') ui.dawno = e.target.open; }, true);
+document.addEventListener('toggle', e => { if (e.target.dataset?.t && e.target.isConnected) ui[e.target.dataset.t] = e.target.open; }, true);
 document.addEventListener('error', e => { if (e.target.matches?.('img.plakat')) e.target.classList.add('nie-ma'); }, true);
 addEventListener('hashchange', przejscie);
 

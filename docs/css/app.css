@@ -92,6 +92,11 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .zwijane summary .ik { margin-left: auto; transition: transform .2s; }
 .zwijane[open] summary .ik { transform: rotate(180deg); }
 .proste { display: grid; gap: 4px; }
+.filtry { margin-top: 8px; }
+.filtry + h2 { margin-top: 14px; }
+.filtry summary b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filtry p { font-size: 15px; color: var(--cichy); margin-top: 8px; }
+.filtry .chipy { flex-wrap: wrap; overflow: visible; margin: 8px 0 16px; padding: 0; }
 
 .rzad { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 6px; scroll-snap-type: x proximity; scroll-padding: 16px; scrollbar-width: none; }
 .rzad .kafel { width: 124px; flex: none; scroll-snap-align: start; }
@@ -100,6 +105,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .kafel > a { text-decoration: none; display: grid; gap: 4px; align-content: start; flex: 1; }
 .kafel strong { font-size: 14px; line-height: 1.25; font-weight: 650; margin-top: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .kafel small { font-size: 13px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wiecej button { width: 100%; aspect-ratio: 2/3; border-radius: 10px; background: var(--pole2); color: var(--akcent); font-size: 15px; font-weight: 650; padding: 8px; }
 .rog { position: absolute; top: 0; right: 0; width: 48px; height: 48px; display: grid; place-items: center; }
 .rog .ik { width: 34px; height: 34px; padding: 7px; border-radius: 50%; background: rgb(21 23 28 / .88); stroke-width: 3; }
 .rog.jest .ik { background: var(--hak); color: var(--na-haku); }
@@ -163,7 +169,7 @@ textarea, .pole-guzik input { background: var(--pole2); border: 1px solid var(--
 ::placeholder { color: var(--cichy); opacity: 1; }
 
 .pole-guzik { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 16px 0; }
-.pole-guzik label { grid-column: 1 / -1; font-size: 15px; color: var(--cichy); }
+.pole-guzik label:not(.guzik) { grid-column: 1 / -1; font-size: 15px; color: var(--cichy); }
 .pole-guzik .blad { grid-column: 1 / -1; }
 .pole-guzik.pion input { grid-column: 1 / -1; }
 .pole-guzik.pion .guzik { justify-self: start; margin-top: 6px; }

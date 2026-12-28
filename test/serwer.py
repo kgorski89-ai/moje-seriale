@@ -32,7 +32,18 @@ MOV = {
     207: ("Podwodne miasto", "Undersea", [878], -10, 126), 208: ("Kot i kurier", "Cat & Courier", [35, 10751], 60, 92),
     209: ("Ostatni świadek", "The Last Witness", [53, 80], -700, 110),
 }
-EXT = {"tt0000209": ("movie", 209)}
+# Tytuły widoczne tylko w /discover: różne gatunki i lata, żeby sprawdzić filtry i „Pokaż więcej”.
+ZNANE_TV, ZNANE_MOV = list(TV), list(MOV)
+for n in range(120):
+    lat = -365 * (n % 32) - 20
+    TV[1000 + n] = (f"Serial próbny {n}", f"Trial Show {n}", [[80], [35], [18, 80], [10765], [16, 10765], [10764]][n % 6], "Ended", [(6, lat, 7)], 45, "Netflix")
+    MOV[2000 + n] = (f"Film próbny {n}", f"Trial Movie {n}", [[53], [35], [18, 80], [878], [27]][n % 5], lat, 100)
+TV[1500] = ("Gra o tron", "Game of Thrones", [18, 10765], "Ended", [(10, (date(2011, 4, 17) - D).days, 7)], 55, "HBO")
+TV[1501] = ("Pose", "Pose", [18], "Ended", [(8, (date(2018, 6, 3) - D).days, 7)], 55, "FX")
+TV[1502] = ("Oz", "Oz", [18, 80], "Ended", [(8, (date(1998, 7, 12) - D).days, 7)], 55, "HBO")  # rok inny niż na liście
+TV[1503] = ("Rome", "Rome", [18], "Ended", [(8, (date(2015, 7, 12) - D).days, 7)], 55, "HBO")  # inny serial o tym samym tytule
+SLOWA = {"2343": lambda i: i % 2, "158718": lambda i: i % 9 == 0}
+EXT = {"tt0000209": ("movie", 209), "tt0000114": ("tv", 114), "tt0000113": ("tv", 113)}
 
 def sezony(i):
     out = []
@@ -83,17 +94,29 @@ def odp(p, q):
         if lang != "pl-PL": [e.update(overview="English episode overview.") for e in s["episodes"]]
         return 200, s
     if m := re.fullmatch(r"/movie/(\d+)", p): return (200, film(int(m[1]))) if int(m[1]) in MOV else (404, {})
-    if m := re.fullmatch(r"/tv/(\d+)/recommendations", p): return 200, {"results": [tv(i, lang) for i in TV if i != int(m[1]) and (i + int(m[1])) % 2]}
-    if m := re.fullmatch(r"/movie/(\d+)/recommendations", p): return 200, {"results": [film(i) for i in MOV if i != int(m[1])]}
+    if m := re.fullmatch(r"/tv/(\d+)/recommendations", p): return 200, {"results": [tv(i, lang) for i in ZNANE_TV if i != int(m[1]) and (i + int(m[1])) % 2]}
+    if m := re.fullmatch(r"/movie/(\d+)/recommendations", p): return 200, {"results": [film(i) for i in ZNANE_MOV if i != int(m[1])]}
     if p == "/search/multi":
         s = q["query"][0].lower()
-        return 200, {"results": [{**tv(i, lang), "media_type": "tv"} for i in TV if s in (TV[i][0] + TV[i][1]).lower()] + [{**film(i), "media_type": "movie"} for i in MOV if s in (MOV[i][0] + MOV[i][1]).lower()] + [{"media_type": "person", "id": 1, "name": s}]}
+        return 200, {"results": [{**tv(i, lang), "media_type": "tv"} for i in ZNANE_TV if s in (TV[i][0] + TV[i][1]).lower()] + [{**film(i), "media_type": "movie"} for i in ZNANE_MOV if s in (MOV[i][0] + MOV[i][1]).lower()] + [{"media_type": "person", "id": 1, "name": s}]}
+    if p == "/search/tv":
+        s, r = q["query"][0].lower(), q.get("first_air_date_year", [""])[0]
+        return 200, {"results": [tv(i, lang) for i in TV if s in TV[i][1].lower() and sezony(i) and sezony(i)[0]["episodes"][0]["air_date"].startswith(r)]}
+    if p.startswith("/discover/") and "vote_count.gte" in q:
+        typ, jeden = p[10:], lambda k, x=None: q.get(k, [x])[0]
+        data = "first_air_date" if typ == "tv" else "release_date"
+        od, do = (jeden(("first_air_date" if typ == "tv" else "primary_release_date") + k, z) for k, z in ((".gte", "0"), (".lte", "9")))
+        g, sl, bez, n = jeden("with_genres"), jeden("with_keywords"), jeden("without_genres"), int(jeden("page", "1"))
+        w = [tv(i, lang) if typ == "tv" else film(i) for i in (TV if typ == "tv" else MOV) if i >= 1000]
+        w = [x for x in w if od <= x[data] <= do and (not g or set(map(int, g.split("|"))) & set(x["genre_ids"])) and not (bez and int(bez) in x["genre_ids"])
+             and (not sl or any(SLOWA[k](x["id"]) for k in sl.split("|") if k in SLOWA))]
+        return 200, {"results": w[(n - 1) * 20:n * 20]}
     if p == "/discover/movie": return 200, {"results": [film(203), film(208)]}
     if p == "/discover/tv": return 200, {"results": [tv(107, lang)]}
     if p == "/trending/tv/week": return 200, {"results": [tv(i, lang) for i in (112, 114, 102, 113)]}
     if p == "/trending/movie/week": return 200, {"results": [film(i) for i in (207, 204, 201)]}
     if m := re.fullmatch(r"/find/(.+)", p):
-        t = EXT.get(m[1]); return 200, {"tv_results": [], "movie_results": [film(t[1])] if t else []}
+        t = EXT.get(m[1], ("", 0)); return 200, {"tv_results": [tv(t[1], lang)] if t[0] == "tv" else [], "movie_results": [film(t[1])] if t[0] == "movie" else []}
     return 404, {}
 
 def trakt_zip():

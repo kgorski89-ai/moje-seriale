@@ -13,7 +13,7 @@ export default async function testy() {
 
   // Czysty stan i import z pliku ZIP
   const plik = async (typ, n, u) => { const dt = new DataTransfer(); dt.items.add(new File([await (await fetch(u)).blob()], n)); const i = q(`[data-p=${typ}]`); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); };
-  Object.assign(S.user, { shows: {}, movies: {}, lists: [], hidden: {} });
+  Object.assign(S.user, { shows: {}, movies: {}, lists: [], hidden: {} }); await zapiszUstawienia({ filtry: undefined });
   const V = await import('/js/views.js');
   for (const proba of [1, 2]) {
     V.ui.import = undefined; await idz('#/moje'); await idz('#/import'); await plik('trakt', 't.zip', '/mock/trakt.zip'); await cz(2500);
@@ -70,11 +70,48 @@ export default async function testy() {
   await idz(`#/lista/${S.user.lists.at(-1).id}`); ok('nazwa listy bez wstrzyknięcia', q('h1').textContent, 'Test <b>');
   await klik('[data-a=usun-liste]', 200); ok('lista usunięta', S.user.lists.length, 1);
 
+  // Lista z IMDb: kolumny jak w eksporcie IMDb, przecinki i cudzysłowy w polach, powtórka i nieznany numer
+  const csv = '\ufeffPosition,Const,Created,Modified,Description,Title,URL,Title Type,Year\r\n1,tt0000114,2026-01-01,,"Uwaga, z ""cudzysłowem""\ni nową linią o tt0000113","Last, Ferry",https://www.imdb.com/title/tt0000114/,TV Series,2026\r\n'
+    + '2,tt0000209,2026-01-01,,,The Last Witness,,Movie,2024\r\n3,tt0000114,2026-01-01,,,Last Ferry,,TV Series,2026\r\n4,tt9999999,2026-01-01,,,"Nieznany, tytuł",,TV Series,2020\r\n';
+  const wczytajCsv = async (tekst, nazwa) => { await idz('#/moje'); await idz('#/imdb'); if (nazwa) q('#nazwa-imdb').value = nazwa; const dt = new DataTransfer(); dt.items.add(new File([tekst], 'x.csv')); const i = q('[data-p=imdb]'); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); await cz(700); };
+  const status209 = S.user.movies[209].status;
+  await wczytajCsv(csv, 'Filmy & <b>seriale');
+  const lImdb = () => S.user.lists.find(l => l.name === 'Filmy & <b>seriale');
+  ok('lista z IMDb', lImdb().items, ['tv:114', 'movie:209']);
+  ok('IMDb: nieznany tytuł', V.ui.imdb.wynik.pominiete, ['Nieznany, tytuł (2020)']);
+  ok('IMDb nie zmienia statusów', [S.user.movies[209].status === status209, S.user.shows[114].status, S.user.shows[114].title], [true, null, 'Ostatni prom']);
+  await wczytajCsv(csv, 'Filmy & <b>seriale'); ok('IMDb: powtórka nic nie dubluje', [V.ui.imdb.wynik.dodane, V.ui.imdb.wynik.byly, lImdb().items.length], [0, 2, 2]);
+  await wczytajCsv('1;tt0000113;Oranżeria', 'Filmy & <b>seriale'); ok('IMDb: inny układ pliku', lImdb().items.at(-1), 'tv:113');
+  await wczytajCsv('to nie jest lista', ''); ok('IMDb: zły plik', [q('.blad')?.textContent.includes('nie ma tytułów z IMDb'), S.user.lists.length], [true, 2]);
+  await idz(`#/lista/${lImdb().id}`); await klik('[data-a=usun-liste]', 200); delete S.user.shows[114];
+
   // Wyszukiwanie i polecenia
   await idz('#/odkrywaj', 1200);
   const rec = V.ui.rec.tv.map(x => x.id); ok('polecenia bez moich tytułów', rec.filter(i => S.user.shows[i]?.status), []);
   ok('są polecenia', rec.length > 0, true);
-  await klik('[data-a=ukryj][data-typ=tv]'); ok('ukryte polecenie', V.ui.rec.tv.length, rec.length - 1); await klik(dymek(0));
+  const kafle = k => [...document.querySelectorAll(`[data-rzad="${k}"] a`)].map(a => a.getAttribute('href').split('/').pop());
+  ok('stałe sekcje', ['fantasy', 'lgbt', 'nagosc'].map(k => kafle(k).length > 0), [true, true, true]);
+  ok('sekcja z listy tytułów', [kafle('nagosc').sort(), kafle('lgbt').includes('1501')], [['1500', '1502'], true]);
+  ok('najwyżej 30 na raz', kafle('tv').length, 30);
+  await klik('[data-a=wiecej][data-k=tv]'); ok('pokaż więcej', kafle('tv').length > 30, true);
+  const rzad = q('[data-rzad=tv]'); rzad.scrollLeft = 400; await cz(300); const x0 = rzad.scrollLeft;
+  const pierwszy = kafle('tv')[0];
+  await klik('[data-a=ukryj][data-typ=tv]');
+  ok('ukryte polecenie', [kafle('tv').includes(pierwszy), S.user.hidden[`tv:${pierwszy}`].genres.length > 0], [false, true]);
+  ok('rząd nie wraca na początek', Math.abs(q('[data-rzad=tv]').scrollLeft - x0) < 140 && x0 > 0, true);
+  await klik(dymek(0)); ok('cofnięte ukrycie', [kafle('tv')[0], S.user.hidden], [pierwszy, {}]);
+  S.user.hidden['tv:114'] = 1; S.user.updatedAt++; await idz('#/'); await idz('#/odkrywaj', 1200);
+  ok('stare ukrycie dostaje gatunek', S.user.hidden['tv:114'].genres, [80]); S.user.hidden = {};
+
+  // Filtry
+  const filtr = async (k, v) => klik(`[data-a=filtr][data-k=${k}][data-v="${v}"]`, 1300);
+  const zRzedu = k => kafle(k).map(id => V.ui.rec[k].find(x => String(x.id) === id));
+  await filtr('lata', 'od2025'); ok('filtr lat', [zRzedu('tv').length > 0, zRzedu('tv').every(x => x.year >= 2025), zRzedu('movie').every(x => x.year >= 2025)], [true, true, true]);
+  await filtr('lata', '2021'); ok('dwa okresy naraz', zRzedu('tv').every(x => x.year >= 2021) && zRzedu('tv').some(x => x.year < 2025), true);
+  await filtr('gat', 35); ok('filtr gatunku', [zRzedu('tv').length > 0, zRzedu('tv').every(x => x.genres.includes(35)), zRzedu('movie').every(x => x.genres.includes(35))], [true, true, true]);
+  await filtr('gat', 35); await filtr('gat', 27); ok('horror tylko w filmach', [kafle('tv').length, kafle('movie').length > 0, q('#odkrywaj').textContent.includes('seriale nie mają gatunku: Horror')], [0, true, true]);
+  ok('filtry zapamiętane', S.set.filtry, { gat: [27], lata: ['od2025', '2021'] });
+  await klik('[data-a=wyczysc-filtry]', 1300); ok('wyczyszczone filtry', [S.set.filtry, kafle('tv').length], [{ gat: [], lata: [] }, 30]);
   const pole = q('#q'); pole.value = 'kuchnia'; pole.dispatchEvent(new Event('input', { bubbles: true })); await cz(700);
   ok('wyszukiwanie', [...document.querySelectorAll('#odkrywaj strong')].map(x => x.textContent), ['Kuchnia pod chmurką']);
   await klik('#odkrywaj [data-a=obserwuj]', 400); ok('obserwuj z wyszukiwania', [S.user.shows[109].status, S.user.shows[109].title], ['planned', 'Kuchnia pod chmurką']);

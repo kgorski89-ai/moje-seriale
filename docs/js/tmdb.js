@@ -187,15 +187,54 @@ export async function szukaj(q) {
   return r.results.filter(x => ['tv', 'movie'].includes(x.media_type)).map(x => skrot(x));
 }
 
-export async function polecenia(typ, id) {
-  const k = `rec:${typ}:${id}`;
-  const c = S.cat.get(k);
-  if (c && Date.now() - c.at < 7 * DOBA) return c.items;
-  const r = await api(`/${typ}/${id}/recommendations`);
-  const items = r.results.map(x => ({ ...skrot(x, typ), overview: '' }));
-  await zapiszKatalog(k, { at: Date.now(), items });
+// Listy tytułów trzymamy w telefonie, żeby nie pytać TMDB przy każdym wejściu.
+async function zapamietane(klucz, dni, wez) {
+  const c = S.cat.get(`rec:${klucz}`);
+  if (c && Date.now() - c.at < dni * DOBA) return c.items;
+  const items = await wez();
+  await zapiszKatalog(`rec:${klucz}`, { at: Date.now(), items });
   return items;
 }
+const bezOpisu = (x, typ) => ({ ...skrot(x, typ), overview: '' });
+
+export const polecenia = (typ, id) => zapamietane(`${typ}:${id}`, 7,
+  async () => (await api(`/${typ}/${id}/recommendations`)).results.map(x => bezOpisu(x, typ)));
+
+// Popularne i dobrze oceniane tytuły z podanych gatunków lub słów kluczowych, po 60 z każdego okresu.
+export async function odkryj(typ, { gatunki = [], slowa = [], bez = null }, okresy = []) {
+  const data = typ === 'tv' ? 'first_air_date' : 'primary_release_date';
+  const czesci = await Promise.all((okresy.length ? okresy : [{}]).map(o => {
+    const p = {
+      with_genres: gatunki.join('|') || null, with_keywords: slowa.join('|') || null, without_genres: bez,
+      'vote_average.gte': 6, 'vote_count.gte': typ === 'tv' ? 50 : 100, sort_by: 'popularity.desc', include_adult: false,
+      [`${data}.gte`]: o.od ? `${o.od}-01-01` : null,
+    };
+    return zapamietane(`odkryj:${typ}:${JSON.stringify([p, o.k])}`, 3, async () => {
+      const strony = await Promise.all([1, 2, 3].map(page => api(`/discover/${typ}`, { ...p, [`${data}.lte`]: o.do ? `${o.do}-12-31` : dzis(), page })));
+      // Bez wiadomości i talk-show, które zawsze są wysoko w popularności.
+      return strony.flatMap(r => r.results).map(x => bezOpisu(x, typ)).filter(x => !x.genres.some(g => g === 10763 || g === 10767));
+    });
+  }));
+  return czesci.flat();
+}
+
+// Szuka seriali z ręcznie ułożonej listy [tytuł oryginalny, rok]. Pomija te, których TMDB nie zna.
+const doPorownania = t => (t ?? '').toLocaleLowerCase('pl').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const poTytulach = (nazwa, tytuly) => zapamietane(`tytuly:${nazwa}:${tytuly.length}`, 30, async () => {
+  const items = [];
+  for (let i = 0; i < tytuly.length; i += 8) {
+    items.push(...await Promise.all(tytuly.slice(i, i + 8).map(async ([query, kiedy]) => {
+      // Najpierw dokładny rok, a jeśli TMDB podaje inny, to z różnicą do dwóch lat.
+      for (const first_air_date_year of [kiedy, null]) {
+        const r = await api('/search/tv', { query, first_air_date_year, include_adult: false });
+        const x = r.results.find(y => [y.original_name, y.name].some(n => doPorownania(n) === doPorownania(query)) && Math.abs(rok(y.first_air_date) - kiedy) <= 2);
+        if (x) return bezOpisu(x, 'tv');
+      }
+      return null;
+    })));
+  }
+  return items.filter(Boolean);
+});
 
 export async function zapowiedzi() {
   const od = dzis(new Date(Date.now() + DOBA)), doD = dzis(new Date(Date.now() + 200 * DOBA));
@@ -237,6 +276,12 @@ export async function znajdzPoZewnetrznymId(ids, typ) {
     if (t) return t.id;
   }
   return null;
+}
+
+// Serial lub film o podanym numerze IMDb. Pojedynczych odcinków nie szukamy.
+export async function zImdb(id) {
+  const r = await api(`/find/${encodeURIComponent(id)}`, { external_source: 'imdb_id' });
+  return r.tv_results?.[0] ? skrot(r.tv_results[0], 'tv') : r.movie_results?.[0] ? skrot(r.movie_results[0], 'movie') : null;
 }
 
 export const sprawdzKlucz = klucz => api('/configuration', {}, klucz);

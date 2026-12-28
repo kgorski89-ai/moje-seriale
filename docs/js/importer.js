@@ -1,7 +1,7 @@
 // Import z eksportu Trakt (ZIP z plikami JSON). Rodzaj danych poznajemy po ich budowie,
 // a nazwy plików są tylko podpowiedzią, bo Trakt może je zmienić.
 import { S, teraz, zapisz, zapewnijWpis, wpis } from './store.js';
-import { znajdzPoZewnetrznymId } from './tmdb.js';
+import { znajdzPoZewnetrznymId, zImdb } from './tmdb.js';
 import { ocenaZTrakt } from './logic.js';
 
 export async function rozpakuj(plik) {
@@ -149,6 +149,62 @@ export async function importuj(pliki, postep = () => {}) {
   for (const x of wszystkie) if (x.id) usunPusty(x.typ, x.id);
   await zapisz();
   return wynik;
+}
+
+// ───────── Lista z IMDb (plik CSV) ─────────
+
+// Pola w cudzysłowach mogą zawierać przecinki, cudzysłowy i nowe linie.
+function zCsv(tekst) {
+  const wiersze = [[]];
+  let pole = '', cytat = false;
+  const koniec = () => { wiersze.at(-1).push(pole); pole = ''; };
+  for (let i = 0; i < tekst.length; i++) {
+    const z = tekst[i];
+    if (cytat) { if (z !== '"') pole += z; else if (tekst[i + 1] === '"') { pole += z; i++; } else cytat = false; }
+    else if (z === '"') cytat = true;
+    else if (z === ',') koniec();
+    else if (z === '\n') { koniec(); wiersze.push([]); }
+    else if (z !== '\r') pole += z;
+  }
+  koniec();
+  return wiersze;
+}
+
+// Numer IMDb bierzemy z kolumny „Const”, a gdy jej nie ma, z dowolnego miejsca w wierszu.
+export function pozycjeImdb(tekst) {
+  const wiersze = zCsv(tekst), kolumna = n => wiersze[0].findIndex(x => x.trim().toLowerCase() === n);
+  const [nr, tytul, rok] = ['const', 'title', 'year'].map(kolumna);
+  const poz = new Map();
+  for (const w of wiersze) {
+    const id = (nr >= 0 ? w[nr] ?? '' : w.join(' ')).match(/\btt\d{7,}\b/)?.[0];
+    if (id && !poz.has(id)) poz.set(id, w[tytul] ? `${w[tytul]}${w[rok] ? ` (${w[rok]})` : ''}` : id);
+  }
+  return [...poz].map(([id, nazwa]) => ({ id, nazwa }));
+}
+
+// Tytuły trafiają na listę o podanej nazwie. Statusów i ocen nie zmieniamy.
+export async function importujImdb(plik, nazwaListy, postep = () => {}) {
+  const poz = pozycjeImdb(await plik.text());
+  if (!poz.length) throw new Error('W tym pliku nie ma tytułów z IMDb. Wybierz plik CSV pobrany z IMDb.');
+  const znalezione = [], pominiete = [];
+  // Najpierw szukamy wszystkiego, a zapisujemy na końcu, żeby przerwany import nie zostawił połowy listy.
+  for (let i = 0; i < poz.length; i += 8) {
+    const czesc = poz.slice(i, i + 8);
+    const wyniki = await Promise.all(czesc.map(p => zImdb(p.id).catch(e => { if (['SIEC', 'KLUCZ'].includes(e.kod)) throw e; return null; })));
+    wyniki.forEach((x, j) => { if (x) znalezione.push(x); else pominiete.push(czesc[j].nazwa); });
+    postep(Math.min(i + 8, poz.length), poz.length);
+  }
+  if (!znalezione.length) return { id: null, nazwa: nazwaListy, dodane: 0, byly: 0, pominiete };
+  let l = S.user.lists.find(x => x.name === nazwaListy);
+  if (!l) { l = { id: nowyIdListy(), name: nazwaListy, items: [] }; S.user.lists.push(l); }
+  let dodane = 0;
+  for (const x of znalezione) {
+    const k = `${x.typ}:${x.id}`;
+    if (l.items.includes(k)) continue;
+    zapewnijWpis(x.typ, x.id, x); l.items.push(k); dodane++;
+  }
+  if (dodane) await zapisz();
+  return { id: l.id, nazwa: l.name, dodane, byly: znalezione.length - dodane, pominiete };
 }
 
 export const nowyIdListy = () => `${teraz().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

@@ -43,6 +43,31 @@ export default async function testy() {
   const roznica = Math.max(...zOcena.map(x => Math.abs(x.pkt - bez.find(y => y.id === x.id).pkt)));
   ok('najwyższa ocena zmienia wynik najwyżej o 10 punktów', roznica > 0 && roznica <= 0.1001);
   ok('tytuły z biblioteki nie wracają', L.ulozPolecenia(u, cat, [{ ziarno: { w: caly, waga: 1 }, items: [kand(3, [KOM]), kand(5, [KOM])] }], 'tv', 18, D), []);
+
+  // „Nie polecaj”
+  const z2 = (hidden, inne = {}) => ({ ...lib([caly, trwa, urwany], [film(10, 'Film kryminalny', [KRYM])]), hidden, ...inne });
+  const ukr = (n, genres, year = 2020) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`tv:${900 + i}`, { at: i, genres, year }]));
+  const lata = x => { for (const w of [...Object.values(x.shows), ...Object.values(x.movies)]) w.year = 2020; return x; };
+  const n1 = L.niechec(lata(z2(ukr(6, [REAL]))), cat, D), n2 = L.niechec(lata(z2(ukr(6, [KRYM]))), cat, D);
+  ok('odrzucany gatunek, którego nie oglądam', n1[REAL] > 0.5, true);
+  ok('odrzucanie ulubionego gatunku szkodzi dużo mniej', n2[KRYM] < n1[REAL] / 1.5, true);
+  ok('odrzucane stare lata', L.niechec(lata(z2(ukr(6, [KRYM], 1985))), cat, D)['lata:do1999'] > 0.5, true);
+  ok('jedno odrzucenie to mały sygnał', L.niechec(lata(z2(ukr(1, [REAL]))), cat, D)[REAL] <= 0.2, true);
+  ok('zapis ze starej wersji nie psuje wyniku', L.niechec(lata(z2({ 'tv:900': 1 })), cat, D), {});
+  ok('ukryty, ale dodany do biblioteki, nie liczy się', L.ukryteTytuly(z2({ 'tv:1': { at: 1, genres: [KRYM] }, 'tv:900': 1 })).map(x => x.id), [900]);
+  const dwa = [{ ziarno: { w: caly, waga: 1 }, items: [kand(101, [KRYM]), kand(103, [KRYM])] }];
+  ok('podobne do odrzuconych spadają', L.ulozPolecenia(u, cat, dwa, 'tv', 18, D, { podobneDoUkrytych: [[kand(101, [KRYM])], [kand(101, [KRYM])]] }).map(x => x.id), [103, 101]);
+  ok('ukryte nie wracają także spoza podobnych', L.ulozPolecenia(z2({ 'tv:101': 1 }), cat, [], 'tv', 18, D, { inne: [kand(101, [KRYM]), kand(103, [KRYM])] }).map(x => x.id), [103]);
+
+  // Wiek i filtry
+  const duzo = lib(Array.from({ length: 20 }, (_, i) => ({ ...caly, id: 1, year: 2005 + i })).map((x, i) => { cat.set(`tv:${300 + i}`, cat.get('tv:1')); return { ...x, id: 300 + i }; }));
+  const kw = L.karaZaWiek(duzo, 'tv', cat, D);
+  ok('kara za wiek rośnie wstecz', [kw(2024), kw(2007), kw(2002), kw(1980), kw(null)], [0, 0, 0.5, 1, 0]);
+  ok('mało danych = bez kary za wiek', L.karaZaWiek(u, 'tv', cat, D)(1950), 0);
+  ok('okresy bez dziur', [1950, 1999, 2000, 2010, 2011, 2020, 2021, 2024, 2025, 2031, null].map(L.okres), ['do1999', 'do1999', '2000', '2000', '2011', '2011', '2021', '2021', 'od2025', 'od2025', null]);
+  const fi = (x, gat, l = []) => L.pasuje(x, { gat, lata: l });
+  ok('filtr gatunku i lat', [fi({ genres: [10765], year: 2022 }, [878]), fi({ genres: [KOM], year: 2022 }, [KRYM]), fi({ genres: [KOM], year: 2022 }, [KRYM, KOM], ['2021']), fi({ genres: [KOM], year: 2015 }, [KOM], ['2021', 'od2025']), fi({ genres: [], year: null }, [], ['2021']), fi({ genres: [], year: null }, [])], [true, false, true, false, false, true]);
+  ok('gatunki w zapytaniach do TMDB', [L.gatunkiTmdb('tv', [28, 12, KRYM, 27]), L.gatunkiTmdb('movie', [28, KRYM, REAL]), L.gatunkiTmdb('tv', [27])], [[10759, KRYM], [28, KRYM], []]);
   ok('pusta biblioteka', [L.ziarna(lib([]), 'tv', cat, 12, D), L.ulozPolecenia(lib([]), cat, [], 'tv')], [[], []]);
   return w;
 }

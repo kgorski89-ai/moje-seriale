@@ -2,7 +2,7 @@
 // dzięki czemu nowa wersja pojawia się sama. Plakaty: najpierw kopia.
 const APLIKACJA = 'aplikacja-v1', PLAKATY = 'plakaty-v1', LIMIT = 800;
 const PLIKI = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/ikona-192.png',
-  ...['app', 'views', 'html', 'store', 'tmdb', 'logic', 'importer', 'backup', 'config'].map(n => `js/${n}.js`)];
+  ...['app', 'views', 'html', 'store', 'tmdb', 'logic', 'importer', 'backup', 'config', 'sekcje'].map(n => `js/${n}.js`)];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(APLIKACJA).then(c => c.addAll(PLIKI)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

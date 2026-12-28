@@ -26,6 +26,16 @@ export const GATUNKI = {
   10766: 'Telenowela', 10767: 'Talk-show', 10768: 'Wojna i polityka',
 };
 
+// Okresy produkcji i gatunki do wyboru w filtrach „Odkrywaj”.
+export const OKRESY = [
+  { k: 'do1999', nazwa: 'przed 2000', do: 1999 }, { k: '2000', nazwa: '2000–2010', od: 2000, do: 2010 },
+  { k: '2011', nazwa: '2011–2020', od: 2011, do: 2020 }, { k: '2021', nazwa: '2021–2024', od: 2021, do: 2024 },
+  { k: 'od2025', nazwa: 'od 2025', od: 2025 },
+];
+export const okres = rok => (rok ? OKRESY.find(o => rok >= (o.od ?? 0) && rok <= (o.do ?? 9999)).k : null);
+export const GATUNKI_FILTRA = [28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 53, 10752, 37, 10762, 10764]
+  .sort((a, b) => GATUNKI[a].localeCompare(GATUNKI[b], 'pl'));
+
 // Odcinki bez specjalnych (sezon 0), w kolejności oglądania.
 export const odcinki = c => (c?.seasons ?? []).filter(s => s.n > 0).flatMap(s => s.eps.map(e => ({ s: s.n, e: e.n, name: e.name, air: e.air, rt: e.rt })));
 // Brak daty w zakończonym serialu oznacza zwykle lukę w bazie, a nie przyszłą premierę.
@@ -133,6 +143,15 @@ export function wciagniecie(typ, w, c, d = dzis()) {
 const WSPOLNE = { 10759: [28, 12], 10765: [878, 14], 10768: [10752] };
 const gatunkiWspolne = x => [...new Set((x.genres ?? []).flatMap(g => WSPOLNE[g] ?? [g]))];
 
+// Gatunki, których TMDB używa tylko przy filmach albo tylko przy serialach.
+const TYLKO_FILM = [36, 27, 10402, 10749, 53, 10770], TYLKO_TV = [10762, 10763, 10764, 10766, 10767];
+export const gatunkiTmdb = (typ, lista) => [...new Set(lista
+  .filter(g => !(typ === 'tv' ? TYLKO_FILM : TYLKO_TV).includes(g))
+  .map(g => (typ === 'tv' ? Number(Object.keys(WSPOLNE).find(k => WSPOLNE[k].includes(g)) ?? g) : g)))];
+
+// Wybrane gatunki i okresy łączą się jako „lub”; oba filtry muszą pasować.
+export const pasuje = (x, f) => (!f.gat.length || gatunkiWspolne(x).some(g => f.gat.includes(g))) && (!f.lata.length || f.lata.includes(okres(x.year)));
+
 const wszystkieTytuly = user => [...Object.values(user.shows).map(w => ['tv', w]), ...Object.values(user.movies).map(w => ['movie', w])];
 const doJedynki = g => { const max = Math.max(...Object.values(g).map(Math.abs), 1e-9); for (const k in g) g[k] /= max; return g; };
 
@@ -161,9 +180,41 @@ export function gustZOcen(user) {
 
 export const dopasowanie = (x, gust) => srednia(gatunkiWspolne(x).map(g => gust[g] ?? 0));
 
+// ───────── Czego nie polecać ─────────
+// Punkty odejmowane od wyniku. Każda kara ma wartość od 0 do 1.
+export const KARY = { podobneDoUkrytych: 0.2, cechyUkrytych: 0.2, starsze: 0.25 };
+
+// Tytuły z „Nie polecaj”, od najnowszych. Dodany potem do biblioteki przestaje się liczyć.
+export const ukryteTytuly = user => Object.entries(user.hidden)
+  .map(([k, v]) => { const [typ, id] = k.split(':'); return { ...v, typ, id: Number(id) }; })
+  .filter(x => !(x.typ === 'tv' ? user.shows : user.movies)[x.id]?.status)
+  .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+
+// Gatunki i lata częstsze wśród odrzuconych niż wśród oglądanych. Dzięki porównaniu
+// odrzucenie kilku kryminałów nie zaszkodzi kryminałom, jeśli to właśnie je oglądam.
+export function niechec(user, cat, d = dzis()) {
+  const udzialy = l => {
+    const g = {};
+    for (const x of l) for (const c of [...gatunkiWspolne(x), `lata:${okres(x.year)}`]) g[c] = (g[c] ?? 0) + 1 / l.length;
+    return g;
+  };
+  const ukryte = ukryteTytuly(user).filter(x => x.genres);
+  const lubiane = wszystkieTytuly(user).filter(([typ, w]) => wciagniecie(typ, w, cat.get(`${typ}:${w.id}`), d) > 0).map(([, w]) => w);
+  const a = udzialy(ukryte), b = udzialy(lubiane), pewnosc = ukryte.length / (ukryte.length + 4);
+  return Object.fromEntries(Object.entries(a).map(([c, v]) => [c, Math.max(0, v - (b[c] ?? 0)) * pewnosc]).filter(([, v]) => v > 0));
+}
+
+// „Stary” znaczy: starszy niż 90% tego, co oglądam. Im dalej od tej granicy, tym większa kara, pełna po 10 latach.
+export function karaZaWiek(user, typ, cat, d = dzis()) {
+  const lata = wszystkieTytuly(user).filter(([t, w]) => t === typ && w.year && wciagniecie(t, w, cat.get(`${t}:${w.id}`), d) > 0).map(([, w]) => w.year).sort((a, b) => a - b);
+  if (lata.length < 10) return () => 0;
+  const granica = lata[Math.floor(lata.length / 10)];
+  return rok => (rok ? Math.min(1, Math.max(0, (granica - rok) / 10)) : 0);
+}
+
 // Tytuły, do których szukamy podobnych: te, które wciągnęły, chętniej z ostatnich lat.
 // Zestaw zmienia się codziennie. Pomijamy tylko te, przy których wprost jest „Nie podoba mi się”.
-export function ziarna(user, typ, cat, ileMax = 12, d = dzis()) {
+export function ziarna(user, typ, cat, ileMax = 20, d = dzis()) {
   const teraz = new Date(`${d}T12:00:00`).getTime() / 1000;
   const los = id => { let h = 7; for (const z of `${d}${id}`) h = (h * 31 + z.charCodeAt(0)) >>> 0; return h / 2 ** 32; };
   return Object.values(typ === 'tv' ? user.shows : user.movies)
@@ -179,11 +230,13 @@ export function ziarna(user, typ, cat, ileMax = 12, d = dzis()) {
     .sort((a, b) => b.k - a.k).slice(0, ileMax);
 }
 
-// pary: [{ ziarno, items }]
-export function ulozPolecenia(user, cat, pary, typ, limit = 18, d = dzis()) {
-  const gust = gustZOgladania(user, cat, d), oceny = gustZOcen(user);
+// pary: [{ ziarno, items }] – podobne do oglądanych; inne: tytuły spoza podobnych;
+// podobneDoUkrytych: listy tytułów podobnych do tych z „Nie polecaj”.
+export function ulozPolecenia(user, cat, pary, typ, limit = 300, d = dzis(), { inne = [], podobneDoUkrytych = [] } = {}) {
+  const gust = gustZOgladania(user, cat, d), oceny = gustZOcen(user), nie = niechec(user, cat, d), wiek = karaZaWiek(user, typ, cat, d);
   const moje = typ === 'tv' ? user.shows : user.movies;
-  const pkt = new Map();
+  const pkt = new Map(), zle = new Map();
+  for (const items of podobneDoUkrytych) items.forEach((x, i) => zle.set(x.id, (zle.get(x.id) ?? 0) + 1 - i / 25));
   for (const { ziarno, items } of pary) {
     items.forEach((x, i) => {
       if (moje[x.id]?.status || user.hidden[`${typ}:${x.id}`]) return;
@@ -194,12 +247,18 @@ export function ulozPolecenia(user, cat, pary, typ, limit = 18, d = dzis()) {
       pkt.set(x.id, p);
     });
   }
+  for (const x of inne) if (!pkt.has(x.id) && !moje[x.id]?.status && !user.hidden[`${typ}:${x.id}`]) pkt.set(x.id, { x, suma: 0, bo: '' });
   const max = Math.max(...[...pkt.values()].map(p => p.suma), 1e-9);
+  const kara = x => {
+    const z = zle.get(x.id) ?? 0;
+    return KARY.podobneDoUkrytych * (z / (z + 1)) + KARY.starsze * wiek(x.year)
+      + KARY.cechyUkrytych * Math.min(1, dopasowanie(x, nie) + (nie[`lata:${okres(x.year)}`] ?? 0));
+  };
   return [...pkt.values()]
     .map(p => ({
       ...p.x, bo: p.bo,
       pkt: WAGI.podobienstwo * (p.suma / max) + WAGI.gatunki * dopasowanie(p.x, gust) + WAGI.oceny * dopasowanie(p.x, oceny)
-        + WAGI.widzowie * (p.x.votes > 50 ? Math.min(1, Math.max(0, (p.x.vote - 5) / 4)) : 0.3),
+        + WAGI.widzowie * (p.x.votes > 50 ? Math.min(1, Math.max(0, (p.x.vote - 5) / 4)) : 0.3) - kara(p.x),
     }))
     .sort((a, b) => b.pkt - a.pkt).slice(0, limit);
 }

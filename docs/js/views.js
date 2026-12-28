@@ -4,12 +4,14 @@ import { sync } from './tmdb.js';
 import { html, ik } from './html.js';
 import {
   dzis, plusDni, kod, ile, odmien, OCENY, GATUNKI, GRUPY, odcinki, wyemitowany, obejrzany, postep, grupa,
-  coDalej, premiery, bezDaty, statystyki,
+  coDalej, premiery, bezDaty, statystyki, OKRESY, GATUNKI_FILTRA, gatunkiTmdb, pasuje,
 } from './logic.js';
+import { SEKCJE } from './sekcje.js';
 
 // Stan ekranu, który nie jest częścią biblioteki.
 export const ui = {
   q: '', wyniki: null, blad: null, rec: null, zap: null, pop: null, ladujeOdkrywaj: false,
+  recTrwa: false, ileRec: {}, panelFiltrow: false,
   otwarte: new Map(), opis: new Map(), dawno: false, bladSzczegolow: null,
   moje: { zakladka: 'tv', grupaTv: 'wszystkie', grupaFilm: 'watched', szuk: '' },
 };
@@ -94,7 +96,7 @@ export function widokDalej() {
     ${teraz.length ? html`<ul class="karty">${teraz.map(kartaDalej)}</ul>`
       : html`<p class="cicho">Wszystko, co teraz oglądasz, masz obejrzane.</p>`}
     ${wkrotce.length > 0 && html`<h2>W najbliższym tygodniu</h2>${wierszeWgDat(wkrotce)}`}
-    ${obserwowane.length > 0 && html`<h2>Obserwowane, już dostępne</h2>${rzad(obserwowane, { plus: false })}`}
+    ${obserwowane.length > 0 && html`<h2>Obserwowane, już dostępne</h2>${rzad('obserwowane', obserwowane, { plus: false })}`}
     ${dawno.length > 0 && html`<details class="zwijane" ${ui.dawno && { __html: 'open' }} data-t="dawno"><summary>Dawno nieoglądane <b>${dawno.length}</b>${ik('wdol')}</summary><ul class="karty">${dawno.map(kartaDalej)}</ul></details>`}`;
 }
 
@@ -142,13 +144,35 @@ const kafel = (x, { plus = true, ukryj = false } = {}) => {
   const w = wpis(x.typ, x.id);
   return html`<li class="kafel">
     <a href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.id}">${plakat(x)}<strong>${x.title}</strong>
-      <small>${x.bo ? `Podobne do: ${x.bo}` : x.zapowiedz ? data(x.release) : [x.year, x.typ === 'movie' ? 'film' : 'serial'].filter(Boolean).join(', ')}</small></a>
+      <small>${x.bo ? [x.year, `podobne do: ${x.bo}`].filter(Boolean).join(', ') : x.zapowiedz ? data(x.release) : [x.year, x.typ === 'movie' ? 'film' : 'serial'].filter(Boolean).join(', ')}</small></a>
     ${plus && html`<button class="rog ${w?.status ? 'jest' : ''}" data-a="obserwuj" data-typ="${x.typ}" data-id="${x.id}"
       aria-label="${w?.status ? `${x.title}: jest w bibliotece` : `Obserwuj ${x.title}`}">${ik(w?.status ? 'ptaszek' : 'plus')}</button>`}
     ${ukryj && html`<button class="ukryj" data-a="ukryj" data-typ="${x.typ}" data-id="${x.id}" aria-label="Nie polecaj: ${x.title}">Nie polecaj</button>`}
   </li>`;
 };
-const rzad = (l, o) => html`<ul class="rzad">${l.map(x => kafel(x, o))}</ul>`;
+const NA_RAZ = 30;
+// data-rzad: po tym kluczu aplikacja pamięta, jak daleko rząd był przewinięty.
+const rzad = (k, l, o) => {
+  const n = ui.ileRec[k] ?? NA_RAZ;
+  return html`<ul class="rzad" data-rzad="${k}">${l.slice(0, n).map(x => kafel(x, o))}
+    ${l.length > n && html`<li class="kafel wiecej"><button data-a="wiecej" data-k="${k}" data-n="${n + NA_RAZ}">Pokaż więcej</button></li>`}</ul>`;
+};
+
+export const filtry = () => S.set.filtry ?? { gat: [], lata: [] };
+
+function panelFiltrow() {
+  const f = filtry();
+  const nazwy = [...f.gat.map(g => GATUNKI[g]), ...OKRESY.filter(o => f.lata.includes(o.k)).map(o => o.nazwa)];
+  const grupa = (k, tytul, l) => html`<p id="f-${k}">${tytul}</p><div class="chipy" role="group" aria-labelledby="f-${k}">${l.map(([v, n]) =>
+    html`<button data-a="filtr" data-k="${k}" data-v="${v}" aria-pressed="${String(f[k].includes(v))}">${n}</button>`)}</div>`;
+  return html`<details class="zwijane filtry" ${ui.panelFiltrow && { __html: 'open' }} data-t="panelFiltrow">
+    <summary>Filtry <b>${nazwy.join(', ') || 'gatunek i lata produkcji'}</b>${ik('wdol')}</summary>
+    ${grupa('lata', 'Lata produkcji', OKRESY.map(o => [o.k, o.nazwa]))}
+    ${grupa('gat', 'Gatunek', GATUNKI_FILTRA.map(g => [g, GATUNKI[g]]))}
+    <div class="akcje"><button class="guzik cichy" data-a="zamknij-filtry">Gotowe</button>
+      ${nazwy.length > 0 && html`<button class="tekstowy" data-a="wyczysc-filtry">Wyczyść filtry</button>`}</div>
+  </details>`;
+}
 
 export function wynikiSzukania() {
   if (ui.blad) return html`<p class="blad" role="alert">${ui.blad}</p>`;
@@ -164,17 +188,25 @@ export function wynikiSzukania() {
 
 export function trescOdkrywaj() {
   if (ui.q.trim().length > 1) return wynikiSzukania();
-  const cz = [];
-  const sekcja = (tyt, l, o) => { if (l?.length) cz.push(html`<h2>${tyt}</h2>${rzad(l, o)}`); };
-  sekcja('Seriale dla Ciebie', ui.rec?.tv, { ukryj: true });
-  sekcja('Filmy dla Ciebie', ui.rec?.movie, { ukryj: true });
-  sekcja('Nadchodzące filmy', ui.zap?.filmy.map(x => ({ ...x, zapowiedz: true })));
-  sekcja('Nadchodzące seriale', ui.zap?.seriale.map(x => ({ ...x, zapowiedz: true })));
-  sekcja('Popularne seriale', ui.pop?.seriale);
-  sekcja('Popularne filmy', ui.pop?.filmy);
-  if (ui.rec && !ui.rec.tv.length && !ui.rec.movie.length) cz.unshift(html`<p class="cicho">Polecenia pojawią się, gdy zaznaczysz kilka obejrzanych tytułów.</p>`);
-  if (!cz.length) return html`<p class="cicho">${ui.blad ?? 'Wczytuję propozycje…'}</p>`;
-  return cz;
+  const cz = [], f = filtry(), filtruje = f.gat.length + f.lata.length > 0;
+  const sekcja = (k, tyt, l, o, pusta) => {
+    const widoczne = (l ?? []).filter(x => pasuje(x, f) && !S.user.hidden[`${x.typ}:${x.id}`]);
+    if (widoczne.length) cz.push(html`<h2>${tyt}</h2>${rzad(k, widoczne, o)}`);
+    else if (pusta && filtruje) cz.push(html`<h2>${tyt}</h2><p class="cicho">${pusta}</p>`);
+  };
+  const brak = ui.recTrwa ? 'Szukam propozycji…' : 'Nic nie pasuje do tych filtrów.';
+  const brakTv = f.gat.length && !gatunkiTmdb('tv', f.gat).length ? `W bazie TMDB seriale nie mają gatunku: ${f.gat.map(g => GATUNKI[g]).join(', ')}.` : brak;
+  const brakFilmow = f.gat.length && !gatunkiTmdb('movie', f.gat).length ? `W bazie TMDB filmy nie mają gatunku: ${f.gat.map(g => GATUNKI[g]).join(', ')}.` : brak;
+  sekcja('tv', 'Seriale dla Ciebie', ui.rec?.tv, { ukryj: true }, brakTv);
+  sekcja('movie', 'Filmy dla Ciebie', ui.rec?.movie, { ukryj: true }, brakFilmow);
+  for (const s of SEKCJE) sekcja(s.k, s.nazwa, ui.rec?.[s.k], { ukryj: true }, brakTv);
+  sekcja('zap-film', 'Nadchodzące filmy', ui.zap?.filmy.map(x => ({ ...x, zapowiedz: true })));
+  sekcja('zap-tv', 'Nadchodzące seriale', ui.zap?.seriale.map(x => ({ ...x, zapowiedz: true })));
+  sekcja('pop-tv', 'Popularne seriale', ui.pop?.seriale);
+  sekcja('pop-film', 'Popularne filmy', ui.pop?.filmy);
+  if (!filtruje && ui.rec && !ui.recTrwa && !ui.rec.tv.length && !ui.rec.movie.length) cz.unshift(html`<p class="cicho">${ui.blad ?? 'Polecenia pojawią się, gdy zaznaczysz kilka obejrzanych tytułów.'}</p>`);
+  if (!cz.length) cz.push(html`<p class="cicho">${ui.blad ?? 'Wczytuję propozycje…'}</p>`);
+  return [panelFiltrow(), ...cz];
 }
 
 export const widokOdkrywaj = () => html`${gora('Odkrywaj')}
@@ -220,7 +252,8 @@ function widokListy() {
       <span class="stos">${l.items.slice(0, 3).map(k => { const [typ, id] = k.split(':'); return plakat(wpis(typ, id) ?? { title: '' }, 'w92'); })}</span>
       <span><strong>${l.name}</strong><small>${ile(l.items.length, 'tytuł', 'tytuły', 'tytułów')}</small></span></a></li>`)}</ul>
     ${!S.user.lists.length && html`<p class="cicho">Listy porządkują tytuły po swojemu, np. „Na święta” albo „Z dziećmi”.</p>`}
-    <form data-f="nowa-lista" class="pole-guzik"><label for="nl">Nowa lista</label><input id="nl" name="nazwa" maxlength="60" required placeholder="Nazwa listy"><button class="guzik">Utwórz</button></form>`;
+    <form data-f="nowa-lista" class="pole-guzik"><label for="nl">Nowa lista</label><input id="nl" name="nazwa" maxlength="60" required placeholder="Nazwa listy"><button class="guzik">Utwórz</button></form>
+    <a class="tekstowy" href="#/imdb">Wczytaj listę z IMDb</a>`;
 }
 
 function widokStaty() {
@@ -357,6 +390,7 @@ export function widokUstawienia() {
         <label for="kk">Klucz połączenia</label><input id="kk" name="klucz" required autocomplete="off" autocapitalize="off" spellcheck="false"><button class="guzik">Połącz</button><p class="blad" role="alert"></p></form>`}
     </section>
     <section><h2>Import z Trakt</h2><p>Możesz go powtarzać. Nic się nie zdubluje, dojdą tylko nowe tytuły.</p><a class="guzik cichy" href="#/import">Wczytaj plik z Trakt</a></section>
+    <section><h2>Lista z IMDb</h2><p>Tytuły z Twojej listy na IMDb trafią na listę w zakładce Moje.</p><a class="guzik cichy" href="#/imdb">Wczytaj listę z IMDb</a></section>
     <section><h2>Plik na telefonie</h2><p>Kopia bez Dysku Google, do zapisania w dowolnym miejscu.</p>
       <div class="akcje"><button class="guzik cichy" data-a="eksport">Zapisz plik</button><label class="guzik cichy">Wczytaj plik<input type="file" data-p="kopia" accept=".json,application/json" hidden></label></div></section>
     <section><h2>Klucz TMDB</h2>${formularzKlucza('Zmień')}</section>
@@ -380,6 +414,23 @@ export function widokImport() {
       <div id="sync">${pasekSync()}</div>
       ${i.wynik.pominiete.length > 0 && html`<details class="zwijane"><summary>Nie znalazłem w TMDB <b>${i.wynik.pominiete.length}</b>${ik('wdol')}</summary><ul class="proste">${i.wynik.pominiete.map(n => html`<li>${n}</li>`)}</ul><p class="cicho">Możesz je wyszukać i zaznaczyć ręcznie.</p></details>`}
       <a class="guzik" href="#/">Gotowe</a></div>`}`;
+}
+
+export function widokImdb() {
+  const i = ui.imdb, w = i?.wynik;
+  return html`${gora('Lista z IMDb', { wstecz: true, prawy: html`` })}
+    ${!w && html`<ol class="kroki"><li>Na stronie imdb.com zaloguj się, otwórz swoją listę i wybierz eksport w prawym górnym rogu.</li>
+      <li>Po chwili pobierz gotowy plik ze strony <a href="https://www.imdb.com/exports/" target="_blank" rel="noopener">imdb.com/exports</a>.</li>
+      <li>Wpisz nazwę listy i wskaż ten plik.</li></ol>
+      <div class="pole-guzik"><label for="nazwa-imdb">Nazwa listy w aplikacji</label><input id="nazwa-imdb" maxlength="60" value="${i?.nazwa ?? 'Z IMDb'}" ${i?.trwa && { __html: 'disabled' }}>
+      <label class="guzik ${i?.trwa ? 'zajety' : ''}">${i?.trwa ? 'Wczytuję…' : 'Wybierz plik'}<input type="file" data-p="imdb" hidden ${i?.trwa && { __html: 'disabled' }}></label></div>
+      ${i?.razem && html`<p class="cicho" role="status">Szukam tytułów: ${i.zrobione} z ${i.razem}</p>`}
+      <p class="cicho">Możesz to powtarzać. Ta sama nazwa oznacza dopisanie nowych tytułów do istniejącej listy.</p>`}
+    ${i?.blad && html`<p class="blad" role="alert">${i.blad}</p>`}
+    ${w && html`<div class="wynik"><h2>${w.id ? `Lista „${w.nazwa}”` : 'Nic nie dodałem'}</h2><dl class="liczby">
+        <div><dt>Dodane</dt><dd>${w.dodane}</dd></div><div><dt>Były już na liście</dt><dd>${w.byly}</dd></div></dl>
+      ${w.pominiete.length > 0 && html`<details class="zwijane"><summary>Nie znalazłem w TMDB <b>${w.pominiete.length}</b>${ik('wdol')}</summary><ul class="proste">${w.pominiete.map(n => html`<li>${n}</li>`)}</ul><p class="cicho">Pojedynczych odcinków z IMDb nie wczytuję.</p></details>`}
+      <div class="akcje"><a class="guzik" href="${w.id ? `#/lista/${w.id}` : '#/moje'}">${w.id ? 'Pokaż listę' : 'Gotowe'}</a></div></div>`}`;
 }
 
 export const oknoList = (typ, id) => html`<form method="dialog" class="okno"><h2>Listy</h2>

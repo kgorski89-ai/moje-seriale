@@ -25,6 +25,12 @@ Pliki strony są w folderze `docs`, a repozytorium musi zostać publiczne, bo da
 
 Import możesz powtarzać. Nic się nie zdubluje.
 
+### Lista z IMDb (nieobowiązkowe)
+
+1. Na <https://www.imdb.com> otwórz swoją listę i wybierz eksport w prawym górnym rogu.
+2. Pobierz gotowy plik ze strony <https://www.imdb.com/exports/>.
+3. W aplikacji: **Ustawienia → Wczytaj listę z IMDb**. Tytuły trafią na listę w zakładce **Moje**.
+
 ## 4. Dysk Google
 
 Najwygodniej na komputerze.
