@@ -59,6 +59,16 @@ export function postep(w, c, d = dzis()) {
   return { wyem, ob, nast, zapow, luki, ts, stan, zostalo: dalej.filter(x => wyemitowany(x, c, d)).length, ostatniaEmisja: wyemitowane.at(-1)?.air ?? null };
 }
 
+// Wszystkie wydane odcinki obejrzane. W środku trwającego sezonu jeszcze nie, a zapowiedziany nowy sezon nie przeszkadza.
+export function obejrzanyCaly(w, c, d = dzis()) {
+  const p = postep(w, c, d);
+  return p.ob > 0 && p.ob >= p.wyem && !(p.zapow?.e > 1);
+}
+
+// Do ukrywania na listach: 'zaczete' (obejrzany albo zaczęty), 'pozniej' (obserwowany) lub null.
+export const etap = (typ, w) => (['watched', 'watching', 'paused', 'dropped'].includes(w.status) || (typ === 'tv' && Object.keys(w.seen ?? {}).length)
+  ? 'zaczete' : w.status === 'planned' ? 'pozniej' : null);
+
 // Grupa, w której serial pokazuje się w bibliotece.
 export function grupa(w, c, d = dzis()) {
   if (w.status !== 'watching') return w.status ?? 'bez';

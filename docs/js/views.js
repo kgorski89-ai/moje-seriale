@@ -4,7 +4,7 @@ import { sync } from './tmdb.js';
 import { html, ik } from './html.js';
 import {
   dzis, plusDni, kod, ile, odmien, OCENY, GATUNKI, GRUPY, odcinki, wyemitowany, obejrzany, postep, grupa,
-  coDalej, premiery, bezDaty, statystyki, OKRESY, GATUNKI_FILTRA, gatunkiTmdb, pasuje,
+  coDalej, premiery, bezDaty, statystyki, obejrzanyCaly, etap, OKRESY, GATUNKI_FILTRA, gatunkiTmdb, pasuje,
 } from './logic.js';
 import { SEKCJE } from './sekcje.js';
 
@@ -19,6 +19,11 @@ export const ui = {
 const plakat = (x, roz = 'w342') => (x.poster
   ? html`<img class="plakat" src="${IMG}${roz}${x.poster}" alt="" loading="lazy" crossorigin="anonymous">`
   : html`<span class="plakat brak"><span>${x.title}</span></span>`);
+
+// Okładka z odznaką, jeśli film jest obejrzany albo serial obejrzany w całości.
+const caly = (typ, id) => { const w = wpis(typ, id), c = typ === 'tv' && w && kat('tv', id); return typ === 'movie' ? w?.status === 'watched' : Boolean(c) && obejrzanyCaly(w, c); };
+const okladka = (typ, x, roz) => (caly(typ, x.id)
+  ? html`<span class="z-odznaka">${plakat(x, roz)}<span class="odznaka">${ik('ptaszek')}<b>Obejrzany</b></span></span>` : plakat(x, roz));
 
 const gora = (tytul, { wstecz = false, prawy = null } = {}) => html`
   <header class="gora">
@@ -72,7 +77,7 @@ function wierszPremiery(x) {
       : `${kod(x.eps[0].s, x.eps[0].e)} ${x.eps[0].name ?? ''}`;
   const znak = x.typ === 'tv' && x.eps[0].e === 1 ? (x.eps[0].s === 1 ? 'Nowy serial' : 'Nowy sezon') : null;
   return html`<li><a class="wiersz" href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.w.id}">
-    ${plakat(x.w, 'w92')}<span><strong>${x.w.title}</strong><small>${opis}</small></span>${znak && html`<em class="znak">${znak}</em>`}</a></li>`;
+    ${okladka(x.typ, x.w, 'w92')}<span><strong>${x.w.title}</strong><small>${opis}</small></span>${znak && html`<em class="znak">${znak}</em>`}</a></li>`;
 }
 
 const wierszeWgDat = lista => {
@@ -135,7 +140,7 @@ export function widokKalendarz() {
     ${byly.length > 0 && html`<details class="zwijane"><summary>Ostatni tydzień <b>${byly.length}</b>${ik('wdol')}</summary>${wierszeWgDat(byly)}</details>`}
     ${beda.length ? wierszeWgDat(beda) : html`<p class="cicho">Żaden z Twoich tytułów nie ma jeszcze podanej daty premiery.</p>`}
     ${bez.length > 0 && html`<h2>Czekają na datę</h2><ul class="wiersze">${bez.map(x => html`<li><a class="wiersz" href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.w.id}">
-      ${plakat(x.w, 'w92')}<span><strong>${x.w.title}</strong><small>${x.typ === 'tv' ? 'Kolejny sezon bez daty' : 'Film bez daty premiery'}</small></span></a></li>`)}</ul>`}`;
+      ${okladka(x.typ, x.w, 'w92')}<span><strong>${x.w.title}</strong><small>${x.typ === 'tv' ? 'Kolejny sezon bez daty' : 'Film bez daty premiery'}</small></span></a></li>`)}</ul>`}`;
 }
 
 // ───────── Odkrywaj ─────────
@@ -143,7 +148,7 @@ export function widokKalendarz() {
 const kafel = (x, { plus = true, ukryj = false } = {}) => {
   const w = wpis(x.typ, x.id);
   return html`<li class="kafel">
-    <a href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.id}">${plakat(x)}<strong>${x.title}</strong>
+    <a href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.id}">${okladka(x.typ, x)}<strong>${x.title}</strong>
       <small>${x.bo ? [x.year, `podobne do: ${x.bo}`].filter(Boolean).join(', ') : x.zapowiedz ? data(x.release) : [x.year, x.typ === 'movie' ? 'film' : 'serial'].filter(Boolean).join(', ')}</small></a>
     ${plus && html`<button class="rog ${w?.status ? 'jest' : ''}" data-a="obserwuj" data-typ="${x.typ}" data-id="${x.id}"
       aria-label="${w?.status ? `${x.title}: jest w bibliotece` : `Obserwuj ${x.title}`}">${ik(w?.status ? 'ptaszek' : 'plus')}</button>`}
@@ -180,8 +185,8 @@ export function wynikiSzukania() {
   if (!ui.wyniki.length) return html`<p class="cicho">Nic nie znalazłem dla „${ui.q}”. Spróbuj oryginalnego tytułu.</p>`;
   return html`<ul class="wiersze">${ui.wyniki.map(x => {
     const w = wpis(x.typ, x.id);
-    return html`<li class="z-guzikiem"><a class="wiersz" href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.id}">${plakat(x, 'w92')}
-      <span><strong>${x.title}</strong><small>${[x.typ === 'tv' ? 'Serial' : 'Film', x.year].filter(Boolean).join(', ')}${w?.status ? ` · ${w.status === 'watched' ? 'obejrzany' : 'w bibliotece'}` : ''}</small></span></a>
+    return html`<li class="z-guzikiem"><a class="wiersz" href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.id}">${okladka(x.typ, x, 'w92')}
+      <span><strong>${x.title}</strong><small>${[x.typ === 'tv' ? 'Serial' : 'Film', x.year].filter(Boolean).join(', ')}${w?.status ? ` · ${caly(x.typ, x.id) ? 'obejrzany' : 'w bibliotece'}` : ''}</small></span></a>
       <button class="okragly ${w?.status ? 'jest' : ''}" data-a="obserwuj" data-typ="${x.typ}" data-id="${x.id}" aria-label="${w?.status ? 'Jest w bibliotece' : `Obserwuj ${x.title}`}">${ik(w?.status ? 'ptaszek' : 'plus')}</button></li>`;
   })}</ul>`;
 }
@@ -230,7 +235,7 @@ export function listaMoje() {
   return html`<ul class="siatka">${lista.map(w => {
     const c = z === 'tv' && kat('tv', w.id);
     const p = c && postep(w, c, t);
-    return html`<li class="kafel"><a href="#/${z === 'tv' ? 'serial' : 'film'}/${w.id}">${plakat(w, 'w185')}
+    return html`<li class="kafel"><a href="#/${z === 'tv' ? 'serial' : 'film'}/${w.id}">${okladka(z, w, 'w185')}
       ${p && p.ob > 0 && p.ob < p.wyem && pasek(p.ob, p.wyem)}<strong>${w.title}</strong>
       <small>${w.rating ? OCENY[w.rating - 1].krotko : p && p.ob ? `${p.ob} z ${p.wyem}` : w.year}</small></a></li>`;
   })}</ul>`;
@@ -284,9 +289,16 @@ export function widokMoje() {
 export function widokLista(id) {
   const l = S.user.lists.find(x => x.id === id);
   if (!l) return html`${gora('Lista', { wstecz: true })}<p class="cicho">Tej listy już nie ma.</p>`;
+  const ukr = S.set.ukryjNaListach ?? {};
+  const tytuly = l.items.map(k => { const [typ, i] = k.split(':'), w = wpis(typ, i); return w && { typ, w, etap: etap(typ, w) }; }).filter(Boolean);
+  const widoczne = tytuly.filter(x => !ukr[x.etap]);
+  const ileEtap = k => tytuly.filter(x => x.etap === k).length;
+  const chipy = [['zaczete', 'Ukryj obejrzane i zaczęte'], ['pozniej', 'Ukryj obserwowane']].filter(([k]) => ileEtap(k));
   return html`${gora(l.name, { wstecz: true, prawy: html`<button class="okragly" data-a="usun-liste" data-id="${l.id}" aria-label="Usuń listę">${ik('kosz')}</button>` })}
-    ${l.items.length ? html`<ul class="siatka">${l.items.map(k => { const [typ, i] = k.split(':'); const w = wpis(typ, i); return w && html`<li class="kafel"><a href="#/${typ === 'tv' ? 'serial' : 'film'}/${i}">${plakat(w, 'w185')}<strong>${w.title}</strong><small>${w.year}</small></a></li>`; })}</ul>`
-      : html`<p class="cicho">Lista jest pusta. Otwórz serial lub film i wybierz „Listy”.</p>`}`;
+    ${chipy.length > 0 && html`<div class="chipy zawijane" role="group" aria-label="Ukrywanie tytułów">${chipy.map(([k, n]) =>
+      html`<button data-a="ukryj-na-listach" data-k="${k}" aria-pressed="${String(Boolean(ukr[k]))}">${n} <b>${ileEtap(k)}</b></button>`)}</div>`}
+    ${widoczne.length > 0 && html`<ul class="siatka">${widoczne.map(x => html`<li class="kafel"><a href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.w.id}">${okladka(x.typ, x.w, 'w185')}<strong>${x.w.title}</strong><small>${x.w.year}</small></a></li>`)}</ul>`}
+    ${!widoczne.length && html`<p class="cicho">${tytuly.length ? 'Wszystkie tytuły z tej listy są teraz ukryte.' : 'Lista jest pusta. Otwórz serial lub film i wybierz „Listy”.'}</p>`}`;
 }
 
 // ───────── Strona tytułu ─────────
@@ -305,9 +317,9 @@ function gdzieObejrzec(c) {
     : html`<p class="cicho">Brak informacji o dostępności w Polsce.</p>`}</section>`;
 }
 
-const naglowekTytulu = (c, w, meta) => html`<div class="okladka">${c.backdrop && html`<img class="tlo" src="${IMG}w780${c.backdrop}" alt="" crossorigin="anonymous">`}
+const naglowekTytulu = (typ, c, meta) => html`<div class="okladka">${c.backdrop && html`<img class="tlo" src="${IMG}w780${c.backdrop}" alt="" crossorigin="anonymous">`}
   <button class="okragly" data-a="wstecz" aria-label="Wstecz">${ik('wstecz')}</button></div>
-  <div class="tytulowy">${plakat(c)}<div><h1>${c.title}</h1>${c.origTitle && c.origTitle !== c.title && html`<p class="oryg">${c.origTitle}</p>`}<p class="meta">${meta.filter(Boolean).join(' · ')}</p>
+  <div class="tytulowy">${okladka(typ, c)}<div><h1>${c.title}</h1>${c.origTitle && c.origTitle !== c.title && html`<p class="oryg">${c.origTitle}</p>`}<p class="meta">${meta.filter(Boolean).join(' · ')}</p>
   <p class="meta">${c.genres.map(g => GATUNKI[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>`;
 
 const stopkaTytulu = (typ, id, w) => html`<section><h2>Moje</h2>${ocenianie(typ, id, w)}
@@ -331,7 +343,7 @@ export function widokSerial(id) {
     ? html`<button class="guzik" data-a="status" data-id="${id}" data-v="planned">${ik('plus')}Obserwuj</button>`
     : p.nast ? html`<button class="guzik" data-a="odcinek" data-id="${id}" data-s="${p.nast.s}" data-e="${p.nast.e}">${ik('ptaszek')}Zaznacz ${kod(p.nast.s, p.nast.e)}</button>`
       : null;
-  return html`${naglowekTytulu(c, w, [c.year, c.network, c.canceled ? 'anulowany' : c.ended ? 'zakończony' : null])}
+  return html`${naglowekTytulu('tv', c, [c.year, c.network, c.canceled ? 'anulowany' : c.ended ? 'zakończony' : null])}
     <div class="akcje">${glowne}${guzikListy('tv', id)}</div>
     ${w?.status && html`<div class="chipy" role="group" aria-label="Status">${STATUSY.map(([k, n]) => html`<button data-a="status" data-id="${id}" data-v="${k}" aria-pressed="${String(w.status === k)}">${n}</button>`)}</div>`}
     <div class="stan">${pasek(p.ob, p.wyem)}<p>${p.ob} z ${ile(p.wyem, 'odcinka', 'odcinków', 'odcinków')}${p.zapow ? html`<br>Następny odcinek: <b>${kod(p.zapow.s, p.zapow.e)}, ${dzienOpis(p.zapow.air).toLocaleLowerCase('pl')}</b>` : !c.ended && !p.nast ? html`<br>Data kolejnego odcinka nie jest jeszcze znana.` : ''}</p></div>
@@ -363,7 +375,7 @@ export function widokFilm(id) {
   const c = kat('movie', id), w = wpis('movie', id);
   if (!c) return ladowanie();
   const ob = w?.status === 'watched', plan = w?.status === 'planned';
-  return html`${naglowekTytulu(c, w, [c.year, c.runtime && `${c.runtime} min`])}
+  return html`${naglowekTytulu('movie', c, [c.year, c.runtime && `${c.runtime} min`])}
     <div class="akcje">
       <button class="guzik ${ob ? 'jest' : ''}" data-a="film" data-id="${id}" aria-pressed="${String(ob)}">${ik('ptaszek')}${ob ? 'Obejrzany' : 'Zaznacz jako obejrzany'}</button>
       ${!ob && html`<button class="guzik cichy" data-a="obserwuj" data-typ="movie" data-id="${id}" aria-pressed="${String(plan)}">${ik(plan ? 'ptaszek' : 'plus')}${plan ? 'Obserwujesz' : 'Obserwuj'}</button>`}

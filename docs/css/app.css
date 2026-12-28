@@ -51,6 +51,12 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .plakat { display: block; aspect-ratio: 2/3; width: 100%; object-fit: cover; border-radius: 10px; background: var(--pole2); }
 .plakat.brak { display: grid; place-items: center; padding: 8px; font-size: 12px; line-height: 1.2; text-align: center; color: var(--cichy); overflow: hidden; }
 .plakat.nie-ma { visibility: hidden; }
+.z-odznaka { position: relative; display: block; flex: none; }
+.odznaka { position: absolute; inset: auto 0 0; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 24px; border-radius: 0 0 10px 10px; background: var(--hak); color: var(--na-haku); font-size: 13px; line-height: 1; }
+.odznaka b { font-weight: 700; }
+.odznaka .ik { width: 15px; height: 15px; flex: none; stroke-width: 3.4; }
+.wiersz .odznaka { min-height: 18px; border-radius: 0 0 6px 6px; }
+.wiersz .odznaka b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .pasek { display: block; height: 5px; border-radius: 3px; background: var(--linia); overflow: hidden; }
 .pasek i { display: block; height: 100%; border-radius: 3px; background: var(--hak); }
 
@@ -75,7 +81,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .wiersze { display: grid; gap: 2px; }
 .wiersz { display: flex; align-items: center; gap: 12px; text-decoration: none; padding: 6px 0; min-height: 60px; flex: 1; min-width: 0; }
 .wiersz .plakat { width: 44px; flex: none; border-radius: 6px; }
-.wiersz > span:not(.plakat, .stos) { display: grid; flex: 1; min-width: 0; }
+.wiersz > span:not(.plakat, .stos, .z-odznaka) { display: grid; flex: 1; min-width: 0; }
 .wiersz strong, .wiersz small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .z-guzikiem { display: flex; align-items: center; }
 .okragly.jest { color: var(--hak); }
@@ -122,6 +128,7 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .zakladki [aria-pressed=true] { color: var(--tekst); border-color: var(--akcent); }
 .chipy { display: flex; gap: 8px; overflow-x: auto; margin: 14px -16px; padding: 2px 16px; scrollbar-width: none; }
 .chipy button { white-space: nowrap; min-height: 40px; padding: 0 14px; border-radius: 20px; background: var(--pole); border: 1px solid var(--linia); font-size: 15px; }
+.chipy.zawijane { flex-wrap: wrap; overflow: visible; }
 .chipy b { color: var(--cichy); font-weight: 500; }
 .chipy [aria-pressed=true] { background: var(--tekst); border-color: var(--tekst); color: var(--tlo); font-weight: 650; }
 .chipy [aria-pressed=true] b { color: inherit; }

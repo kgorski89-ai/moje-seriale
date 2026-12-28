@@ -58,8 +58,8 @@ export default async function testy() {
   await klik('[data-a=rozwin][data-s="1"]'); await klik('[data-a=opis][data-e="2"]', 400); ok('opis odcinka po angielsku', q('.odc-opis')?.textContent, 'English episode overview.');
 
   // Film, ocena, notatka
-  await idz('#/film/207', 600); await klik('.akcje [data-a=obserwuj]'); ok('film obserwowany', S.user.movies[207].status, 'planned');
-  await klik('[data-a=film]'); await klik('[data-a=powtorka]'); ok('film dwa razy', [S.user.movies[207].status, S.user.movies[207].plays], ['watched', 2]);
+  await idz('#/film/207', 600); await klik('.akcje [data-a=obserwuj]'); ok('film obserwowany', [S.user.movies[207].status, Boolean(q('.tytulowy .odznaka'))], ['planned', false]);
+  await klik('[data-a=film]'); await klik('[data-a=powtorka]'); ok('film dwa razy', [S.user.movies[207].status, S.user.movies[207].plays, Boolean(q('.tytulowy .odznaka'))], ['watched', 2, true]);
   await klik('[data-a=ocena][data-v="2"]'); ok('ocena', S.user.movies[207].rating, 2);
   await klik('[data-a=ocena][data-v="2"]'); ok('ocena zdjęta', S.user.movies[207].rating, null);
   await klik('[data-a=film]'); ok('odznaczony pusty film znika', S.user.movies[207], undefined);
@@ -69,6 +69,21 @@ export default async function testy() {
   ok('nowa lista', S.user.lists.at(-1).items, ['movie:207']);
   await idz(`#/lista/${S.user.lists.at(-1).id}`); ok('nazwa listy bez wstrzyknięcia', q('h1').textContent, 'Test <b>');
   await klik('[data-a=usun-liste]', 200); ok('lista usunięta', S.user.lists.length, 1);
+
+  // Ukrywanie na liście i odznaka obejrzanego serialu
+  const lista = S.user.lists[0], przedtem = lista.items, naLiscie = () => [...document.querySelectorAll('.siatka a')].map(a => a.getAttribute('href').replace(/#\/(serial|film)\//, (_, t) => t[0]));
+  const st202 = S.user.movies[202].status; S.user.movies[202].status = null; await zapiszUstawienia({ ukryjNaListach: undefined });
+  lista.items = ['tv:103', 'tv:101', 'tv:108', 'movie:201', 'tv:107', 'movie:203', 'movie:202'];
+  await idz('#/moje'); await idz(`#/lista/${lista.id}`); ok('lista: wszystko i liczby', [naLiscie(), [...document.querySelectorAll('.zawijane b')].map(b => b.textContent)], [['s103', 's101', 's108', 'f201', 's107', 'f203', 'f202'], ['4', '2']]);
+  ok('odznaka na liście', [...document.querySelectorAll('.siatka li')].map(li => Boolean(li.querySelector('.odznaka'))), [true, false, false, true, false, false, false]);
+  await klik('[data-k=zaczete]'); ok('ukryte obejrzane i zaczęte', naLiscie(), ['s107', 'f203', 'f202']);
+  await klik('[data-k=pozniej]'); ok('ukryte jedne i drugie', naLiscie(), ['f202']);
+  await klik('[data-k=zaczete]'); ok('ukryte tylko obserwowane', naLiscie(), ['s103', 's101', 's108', 'f201', 'f202']);
+  lista.items = ['tv:107']; await idz('#/moje'); await idz(`#/lista/${lista.id}`); ok('ukrywanie zapamiętane', [naLiscie(), q('#ekran > .cicho').textContent], [[], 'Wszystkie tytuły z tej listy są teraz ukryte.']);
+  await klik('[data-k=pozniej]'); ok('wyłączone ukrywanie', [naLiscie(), S.set.ukryjNaListach], [['s107'], { zaczete: false, pozniej: false }]);
+  lista.items = przedtem; S.user.movies[202].status = st202;
+  const sez = (n, ...dni) => ({ n, eps: dni.map((x, i) => ({ n: i + 1, air: L.plusDni(L.dzis(), x) })) }), wid = (...l) => ({ seen: Object.fromEntries(l.map((x, i) => [i + 1, Object.fromEntries(Array.from({ length: x }, (_, j) => [j + 1, 1]))])) });
+  ok('obejrzany w całości', [[wid(2), [sez(1, -9, -8)]], [wid(1), [sez(1, -9, -8)]], [wid(2), [sez(1, -9, -8), sez(2, 5, 12)]], [wid(2, 1), [sez(1, -99, -98), sez(2, -5, 2)]], [wid(), [sez(1, 5)]]].map(([x, seasons]) => L.obejrzanyCaly(x, { seasons, ended: false })), [true, false, true, false, false]);
 
   // Lista z IMDb: kolumny jak w eksporcie IMDb, przecinki i cudzysłowy w polach, powtórka i nieznany numer
   const csv = '\ufeffPosition,Const,Created,Modified,Description,Title,URL,Title Type,Year\r\n1,tt0000114,2026-01-01,,"Uwaga, z ""cudzysłowem""\ni nową linią o tt0000113","Last, Ferry",https://www.imdb.com/title/tt0000114/,TV Series,2026\r\n'
@@ -118,6 +133,7 @@ export default async function testy() {
   const kafle = k => [...document.querySelectorAll(`[data-rzad="${k}"] a`)].map(a => a.getAttribute('href').split('/').pop());
   ok('stałe sekcje', ['fantasy', 'lgbt', 'nagosc'].map(k => kafle(k).length > 0), [true, true, true]);
   ok('sekcja z listy tytułów', [kafle('nagosc').sort(), kafle('lgbt').includes('1501')], [['1500', '1502'], true]);
+  ok('odznaka w Odkrywaj', [113, 102].map(i => Boolean(q(`[data-rzad="pop-tv"] a[href="#/serial/${i}"] .odznaka`))), [true, false]);
   ok('najwyżej 30 na raz', kafle('tv').length, 30);
   await klik('[data-a=wiecej][data-k=tv]'); ok('pokaż więcej', kafle('tv').length > 30, true);
   const rzad = q('[data-rzad=tv]'); rzad.scrollLeft = 400; await cz(300); const x0 = rzad.scrollLeft;

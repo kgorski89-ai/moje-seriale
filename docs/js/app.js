@@ -300,6 +300,11 @@ const akcje = {
     const [typ, id] = k.split(':'); zapewnijWpis(typ, id);
     S.user.lists.push({ id: nowyIdListy(), name: n, items: [k] }); zapisz(); wstaw(okno, W.oknoList(typ, id));
   },
+  // Wspólne dla wszystkich list i zapamiętane.
+  'ukryj-na-listach'({ k }) {
+    const u = S.set.ukryjNaListach ?? {};
+    zapiszUstawienia({ ukryjNaListach: { ...u, [k]: !u[k] } }); rysuj();
+  },
   'usun-liste'({ id }) {
     const i = S.user.lists.findIndex(l => l.id === id), l = S.user.lists[i];
     S.user.lists.splice(i, 1); zapisz(); ui.moje.zakladka = 'listy'; location.replace('#/moje');
