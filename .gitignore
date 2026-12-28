@@ -3,5 +3,6 @@
 *.csv
 /*.json
 trakt*/
+prywatne/
 .claude/
 __pycache__/

@@ -38,7 +38,7 @@ for n in range(120):
     lat = -365 * (n % 32) - 20
     TV[1000 + n] = (f"Serial próbny {n}", f"Trial Show {n}", [[80], [35], [18, 80], [10765], [16, 10765], [10764]][n % 6], "Ended", [(6, lat, 7)], 45, "Netflix")
     MOV[2000 + n] = (f"Film próbny {n}", f"Trial Movie {n}", [[53], [35], [18, 80], [878], [27]][n % 5], lat, 100)
-TV[1500] = ("Gra o tron", "Game of Thrones", [18, 10765], "Ended", [(10, (date(2011, 4, 17) - D).days, 7)], 55, "HBO")
+TV[1500] = ("Piraci", "Black Sails", [18, 10759], "Ended", [(8, (date(2014, 1, 25) - D).days, 7)], 55, "Starz")
 TV[1501] = ("Pose", "Pose", [18], "Ended", [(8, (date(2018, 6, 3) - D).days, 7)], 55, "FX")
 TV[1502] = ("Oz", "Oz", [18, 80], "Ended", [(8, (date(1998, 7, 12) - D).days, 7)], 55, "HBO")  # rok inny niż na liście
 TV[1503] = ("Rome", "Rome", [18], "Ended", [(8, (date(2015, 7, 12) - D).days, 7)], 55, "HBO")  # inny serial o tym samym tytule
@@ -99,6 +99,10 @@ def odp(p, q):
     if p == "/search/multi":
         s = q["query"][0].lower()
         return 200, {"results": [{**tv(i, lang), "media_type": "tv"} for i in ZNANE_TV if s in (TV[i][0] + TV[i][1]).lower()] + [{**film(i), "media_type": "movie"} for i in ZNANE_MOV if s in (MOV[i][0] + MOV[i][1]).lower()] + [{"media_type": "person", "id": 1, "name": s}]}
+    if p == "/search/movie":
+        s, r = q["query"][0].lower(), q.get("primary_release_year", [""])[0]
+        en, dorosli = lang != "pl-PL", q.get("include_adult") == ["true"]
+        return 200, {"results": [{**film(i), **({"title": MOV[i][1]} if en else {"original_title": "?"})} for i in MOV if (i != 208 or dorosli) and s in (MOV[i][0] + MOV[i][1]).lower() and film(i)["release_date"].startswith(r)]}
     if p == "/search/tv":
         s, r = q["query"][0].lower(), q.get("first_air_date_year", [""])[0]
         return 200, {"results": [tv(i, lang) for i in TV if s in TV[i][1].lower() and sezony(i) and sezony(i)[0]["episodes"][0]["air_date"].startswith(r)]}

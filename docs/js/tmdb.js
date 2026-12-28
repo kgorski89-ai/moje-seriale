@@ -218,22 +218,26 @@ export async function odkryj(typ, { gatunki = [], slowa = [], bez = null }, okre
   return czesci.flat();
 }
 
-// Szuka seriali z ręcznie ułożonej listy [tytuł oryginalny, rok]. Pomija te, których TMDB nie zna.
+// Szuka po tytule polskim, oryginalnym lub angielskim. Najpierw dokładny rok, potem różnica do dwóch lat.
 const doPorownania = t => (t ?? '').toLocaleLowerCase('pl').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export async function znajdzTytul(query, kiedy = null, typ = null, include_adult = false) {
+  const cel = doPorownania(query);
+  for (const r of kiedy ? [kiedy, null] : [null]) for (const language of [JEZYK, 'en-US']) {
+    const wyniki = await Promise.all((typ ? [typ] : ['tv', 'movie']).map(async t => {
+      const { results } = await api(`/search/${t}`, { query, language, include_adult, [t === 'tv' ? 'first_air_date_year' : 'primary_release_year']: r });
+      return results.filter(x => [x.name, x.original_name, x.title, x.original_title].some(n => n && doPorownania(n) === cel)).map(x => skrot(x, t));
+    }));
+    const [naj] = wyniki.flat().filter(x => !kiedy || (x.year && Math.abs(x.year - kiedy) <= 2)).sort((a, b) => b.votes - a.votes);
+    if (naj) return naj;
+  }
+  return null;
+}
+
+// Seriale z ręcznie ułożonej listy [tytuł oryginalny, rok]. Pomija te, których TMDB nie zna.
 export const poTytulach = (nazwa, tytuly) => zapamietane(`tytuly:${nazwa}:${tytuly.length}`, 30, async () => {
   const items = [];
-  for (let i = 0; i < tytuly.length; i += 8) {
-    items.push(...await Promise.all(tytuly.slice(i, i + 8).map(async ([query, kiedy]) => {
-      // Najpierw dokładny rok, a jeśli TMDB podaje inny, to z różnicą do dwóch lat.
-      for (const first_air_date_year of [kiedy, null]) {
-        const r = await api('/search/tv', { query, first_air_date_year, include_adult: false });
-        const x = r.results.find(y => [y.original_name, y.name].some(n => doPorownania(n) === doPorownania(query)) && Math.abs(rok(y.first_air_date) - kiedy) <= 2);
-        if (x) return bezOpisu(x, 'tv');
-      }
-      return null;
-    })));
-  }
-  return items.filter(Boolean);
+  for (let i = 0; i < tytuly.length; i += 8) items.push(...await Promise.all(tytuly.slice(i, i + 8).map(([t, r]) => znajdzTytul(t, r, 'tv'))));
+  return items.filter(Boolean).map(x => ({ ...x, overview: '' }));
 });
 
 export async function zapowiedzi() {

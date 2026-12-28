@@ -253,7 +253,7 @@ function widokListy() {
       <span><strong>${l.name}</strong><small>${ile(l.items.length, 'tytuł', 'tytuły', 'tytułów')}</small></span></a></li>`)}</ul>
     ${!S.user.lists.length && html`<p class="cicho">Listy porządkują tytuły po swojemu, np. „Na święta” albo „Z dziećmi”.</p>`}
     <form data-f="nowa-lista" class="pole-guzik"><label for="nl">Nowa lista</label><input id="nl" name="nazwa" maxlength="60" required placeholder="Nazwa listy"><button class="guzik">Utwórz</button></form>
-    <a class="tekstowy" href="#/imdb">Wczytaj listę z IMDb</a>`;
+    <a class="tekstowy" href="#/imdb">Wklej tytuły lub wczytaj plik z IMDb</a>`;
 }
 
 function widokStaty() {
@@ -390,7 +390,7 @@ export function widokUstawienia() {
         <label for="kk">Klucz połączenia</label><input id="kk" name="klucz" required autocomplete="off" autocapitalize="off" spellcheck="false"><button class="guzik">Połącz</button><p class="blad" role="alert"></p></form>`}
     </section>
     <section><h2>Import z Trakt</h2><p>Możesz go powtarzać. Nic się nie zdubluje, dojdą tylko nowe tytuły.</p><a class="guzik cichy" href="#/import">Wczytaj plik z Trakt</a></section>
-    <section><h2>Lista z IMDb</h2><p>Tytuły z Twojej listy na IMDb trafią na listę w zakładce Moje.</p><a class="guzik cichy" href="#/imdb">Wczytaj listę z IMDb</a></section>
+    <section><h2>Wczytaj listę</h2><p>Wklejone tytuły albo plik z IMDb trafią na listę w zakładce Moje.</p><a class="guzik cichy" href="#/imdb">Wczytaj listę</a></section>
     <section><h2>Plik na telefonie</h2><p>Kopia bez Dysku Google, do zapisania w dowolnym miejscu.</p>
       <div class="akcje"><button class="guzik cichy" data-a="eksport">Zapisz plik</button><label class="guzik cichy">Wczytaj plik<input type="file" data-p="kopia" accept=".json,application/json" hidden></label></div></section>
     <section><h2>Klucz TMDB</h2>${formularzKlucza('Zmień')}</section>
@@ -417,15 +417,19 @@ export function widokImport() {
 }
 
 export function widokImdb() {
-  const i = ui.imdb, w = i?.wynik;
-  return html`${gora('Lista z IMDb', { wstecz: true, prawy: html`` })}
-    ${!w && html`<ol class="kroki"><li>Na stronie imdb.com zaloguj się, otwórz swoją listę i wybierz eksport w prawym górnym rogu.</li>
-      <li>Po chwili pobierz gotowy plik ze strony <a href="https://www.imdb.com/exports/" target="_blank" rel="noopener">imdb.com/exports</a>.</li>
-      <li>Wpisz nazwę listy i wskaż ten plik.</li></ol>
-      <div class="pole-guzik"><label for="nazwa-imdb">Nazwa listy w aplikacji</label><input id="nazwa-imdb" maxlength="60" value="${i?.nazwa ?? 'Z IMDb'}" ${i?.trwa && { __html: 'disabled' }}>
-      <label class="guzik ${i?.trwa ? 'zajety' : ''}">${i?.trwa ? 'Wczytuję…' : 'Wybierz plik'}<input type="file" data-p="imdb" hidden ${i?.trwa && { __html: 'disabled' }}></label></div>
-      ${i?.razem && html`<p class="cicho" role="status">Szukam tytułów: ${i.zrobione} z ${i.razem}</p>`}
-      <p class="cicho">Możesz to powtarzać. Ta sama nazwa oznacza dopisanie nowych tytułów do istniejącej listy.</p>`}
+  const i = ui.imdb, w = i?.wynik, stop = i?.trwa && { __html: 'disabled' };
+  return html`${gora('Wczytaj listę', { wstecz: true, prawy: html`` })}
+    ${!w && html`<div class="pole-guzik pion"><label for="nazwa-imdb">Nazwa listy w aplikacji</label><input id="nazwa-imdb" maxlength="60" value="${i?.nazwa ?? 'Moja lista'}" ${stop}></div>
+      <p class="cicho">Jeśli taka lista już jest, dojdą do niej tylko nowe tytuły.</p>
+      ${i?.trwa && html`<p role="status">${i.razem ? `Szukam tytułów: ${i.zrobione} z ${i.razem}` : 'Szukam tytułów…'}</p>`}
+      <h2>Wklej tytuły</h2>
+      <form data-f="wklejone"><label class="notatka" for="wklejone">Po jednym w wierszu, najlepiej z rokiem</label>
+        <textarea id="wklejone" name="tytuly" rows="6" required placeholder="Spartacus 2010" ${stop}>${i?.tekst}</textarea>
+        <div class="akcje"><button class="guzik" ${stop}>Dodaj tytuły</button></div></form>
+      <h2>Albo wczytaj plik z IMDb</h2>
+      <ol class="kroki"><li>Na stronie imdb.com zaloguj się, otwórz swoją listę i wybierz eksport w prawym górnym rogu.</li>
+      <li>Po chwili pobierz gotowy plik ze strony <a href="https://www.imdb.com/exports/" target="_blank" rel="noopener">imdb.com/exports</a> i wskaż go tutaj.</li></ol>
+      <label class="guzik cichy">Wybierz plik<input type="file" data-p="imdb" hidden ${stop}></label>`}
     ${i?.blad && html`<p class="blad" role="alert">${i.blad}</p>`}
     ${w && html`<div class="wynik"><h2>${w.id ? `Lista „${w.nazwa}”` : 'Nic nie dodałem'}</h2><dl class="liczby">
         <div><dt>Dodane</dt><dd>${w.dodane}</dd></div><div><dt>Były już na liście</dt><dd>${w.byly}</dd></div></dl>

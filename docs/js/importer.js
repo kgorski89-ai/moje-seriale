@@ -1,7 +1,7 @@
 // Import z eksportu Trakt (ZIP z plikami JSON). Rodzaj danych poznajemy po ich budowie,
 // a nazwy plików są tylko podpowiedzią, bo Trakt może je zmienić.
 import { S, teraz, zapisz, zapewnijWpis, wpis } from './store.js';
-import { znajdzPoZewnetrznymId, zImdb } from './tmdb.js';
+import { znajdzPoZewnetrznymId, zImdb, znajdzTytul } from './tmdb.js';
 import { ocenaZTrakt } from './logic.js';
 
 export async function rozpakuj(plik) {
@@ -151,7 +151,7 @@ export async function importuj(pliki, postep = () => {}) {
   return wynik;
 }
 
-// ───────── Lista z IMDb (plik CSV) ─────────
+// ───────── Lista z IMDb (plik CSV) albo wklejone tytuły ─────────
 
 // Pola w cudzysłowach mogą zawierać przecinki, cudzysłowy i nowe linie.
 function zCsv(tekst) {
@@ -182,15 +182,35 @@ export function pozycjeImdb(tekst) {
   return [...poz].map(([id, nazwa]) => ({ id, nazwa }));
 }
 
-// Tytuły trafiają na listę o podanej nazwie. Statusów i ocen nie zmieniamy.
-export async function importujImdb(plik, nazwaListy, postep = () => {}) {
+// Wklejone tytuły, po jednym w wierszu: „Spartacus 2010”, „Shame (2011) film”, „- Oz”.
+export function pozycjeTekst(tekst) {
+  const poz = new Map(), najdalej = new Date().getFullYear() + 3;
+  for (const w of tekst.split(/\r?\n/)) {
+    const nazwa = w.replace(/^\s*[-–•*]\s+/, '').trim();
+    if (!nazwa || poz.has(nazwa.toLowerCase())) continue;
+    const m = nazwa.match(/^(.+?)[\s,;(]+((?:19|20)\d{2})(?:\s*[-–]\s*\d{0,4})?\)?[\s,;]*(film|serial)?$/i);
+    const zRokiem = m && Number(m[2]) <= najdalej;
+    poz.set(nazwa.toLowerCase(), { nazwa, tytul: zRokiem ? m[1] : nazwa, rok: zRokiem ? Number(m[2]) : null, typ: zRokiem && m[3] ? (m[3].toLowerCase() === 'film' ? 'movie' : 'tv') : null });
+  }
+  return [...poz.values()];
+}
+
+export async function importujImdb(plik, nazwaListy, postep) {
   const poz = pozycjeImdb(await plik.text());
   if (!poz.length) throw new Error('W tym pliku nie ma tytułów z IMDb. Wybierz plik CSV pobrany z IMDb.');
+  return naListe(poz, nazwaListy, postep);
+}
+
+// Filmów dla dorosłych szukamy tylko wśród wklejonych tytułów i dopiero, gdy nie ma zwykłego.
+const zWpisu = async p => await znajdzTytul(p.tytul, p.rok, p.typ) ?? znajdzTytul(p.tytul, p.rok, p.typ, true);
+
+// Tytuły trafiają na listę o podanej nazwie. Statusów i ocen nie zmieniamy.
+export async function naListe(poz, nazwaListy, postep = () => {}) {
   const znalezione = [], pominiete = [];
   // Najpierw szukamy wszystkiego, a zapisujemy na końcu, żeby przerwany import nie zostawił połowy listy.
   for (let i = 0; i < poz.length; i += 8) {
     const czesc = poz.slice(i, i + 8);
-    const wyniki = await Promise.all(czesc.map(p => zImdb(p.id).catch(e => { if (['SIEC', 'KLUCZ'].includes(e.kod)) throw e; return null; })));
+    const wyniki = await Promise.all(czesc.map(p => (p.id ? zImdb(p.id) : zWpisu(p)).catch(e => { if (['SIEC', 'KLUCZ'].includes(e.kod)) throw e; return null; })));
     wyniki.forEach((x, j) => { if (x) znalezione.push(x); else pominiete.push(czesc[j].nazwa); });
     postep(Math.min(i + 8, poz.length), poz.length);
   }

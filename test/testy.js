@@ -85,6 +85,17 @@ export default async function testy() {
   await wczytajCsv('to nie jest lista', ''); ok('IMDb: zły plik', [q('.blad')?.textContent.includes('nie ma tytułów z IMDb'), S.user.lists.length], [true, 2]);
   await idz(`#/lista/${lImdb().id}`); await klik('[data-a=usun-liste]', 200); delete S.user.shows[114];
 
+  // Wklejone tytuły
+  const I = await import('/js/importer.js');
+  ok('wiersze z tytułami', I.pozycjeTekst('Spartacus 2010\n\n- Shame (2011) film\nOz (1997–2003) serial\n1900\nBlade Runner 2049\n2012 (2009)\nScary Movie\nspartacus 2010').map(x => [x.tytul, x.rok, x.typ]),
+    [['Spartacus', 2010, null], ['Shame', 2011, 'movie'], ['Oz', 1997, 'tv'], ['1900', null, null], ['Blade Runner 2049', null, null], ['2012', 2009, null], ['Scary Movie', null, null]]);
+  const rokFilmu = S.cat.get('movie:209').year;
+  await idz('#/moje'); await idz('#/imdb'); q('#nazwa-imdb').value = 'Wklejone'; q('#wklejone').value = `Oz 1997 serial\nThe Last Witness (${rokFilmu + 1})\nRome 2005\nNie ma takiego\nCat & Courier`;
+  await klik('[data-f=wklejone] button', 1200);
+  ok('wklejone: rok bliski, tytuł angielski, dla dorosłych', S.user.lists.find(l => l.name === 'Wklejone')?.items, ['tv:1502', 'movie:209', 'movie:208']);
+  ok('wklejone: nieznalezione', V.ui.imdb.wynik.pominiete, ['Rome 2005', 'Nie ma takiego']);
+  await klik('.wynik .akcje a', 200); await klik('[data-a=usun-liste]', 200); delete S.user.shows[1502];
+
   // Wyszukiwanie i polecenia
   await idz('#/odkrywaj', 1200);
   const rec = V.ui.rec.tv.map(x => x.id); ok('polecenia bez moich tytułów', rec.filter(i => S.user.shows[i]?.status), []);

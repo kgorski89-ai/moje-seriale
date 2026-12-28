@@ -6,7 +6,7 @@ import {
   odcinki, wyemitowany, obejrzany, postep, kod, ile, ziarna, ulozPolecenia, dzis, gustZOgladania, gatunkiTmdb, ukryteTytuly, OKRESY,
 } from './logic.js';
 import { SEKCJE } from './sekcje.js';
-import { importuj, importujImdb, nowyIdListy, usunPusty } from './importer.js';
+import { importuj, importujImdb, naListe, pozycjeTekst, nowyIdListy, usunPusty } from './importer.js';
 import * as K from './backup.js';
 import * as W from './views.js';
 import { wstaw, html } from './html.js';
@@ -349,11 +349,25 @@ const formularze = {
   },
   szukaj() { document.activeElement?.blur(); },
   nic() { document.activeElement?.blur(); },
+  wklejone(f) {
+    const poz = pozycjeTekst(f.tytuly.value);
+    if (poz.length) wczytajListe((nazwa, postep) => naListe(poz, nazwa, postep));
+  },
   'nowa-lista'(f) {
     const n = f.nazwa.value.trim(); if (!n) return;
     S.user.lists.push({ id: nowyIdListy(), name: n, items: [] }); zapisz(); rysuj();
   },
 };
+
+async function wczytajListe(fn) {
+  const nazwa = $('#nazwa-imdb').value.trim() || 'Moja lista', tekst = $('#wklejone').value;
+  const pokaz = stan => { ui.imdb = { nazwa, tekst, ...stan }; if (trasa()[0] === 'imdb') rysuj(); };
+  if (!S.set.tmdbKey) return pokaz({ blad: 'Najpierw zapisz klucz TMDB na ekranie startowym.' });
+  pokaz({ trwa: true });
+  try { pokaz({ wynik: await fn(nazwa, (zrobione, razem) => pokaz({ trwa: true, zrobione, razem })) }); }
+  catch (e) { pokaz({ blad: e.message }); }
+  pelnaSynchronizacja();
+}
 
 const pliki = {
   async trakt(lista) {
@@ -362,15 +376,7 @@ const pliki = {
     try { ui.import = { wynik: await importuj(lista) }; } catch (e) { ui.import = { blad: e.message }; }
     rysuj(); pelnaSynchronizacja();
   },
-  async imdb([p]) {
-    const nazwa = $('#nazwa-imdb').value.trim() || 'Z IMDb';
-    if (!S.set.tmdbKey) { ui.imdb = { nazwa, blad: 'Najpierw zapisz klucz TMDB na ekranie startowym.' }; return rysuj(); }
-    const pokaz = stan => { ui.imdb = { nazwa, ...stan }; if (trasa()[0] === 'imdb') rysuj(); };
-    pokaz({ trwa: true });
-    try { pokaz({ wynik: await importujImdb(p, nazwa, (z, razem) => pokaz({ trwa: true, zrobione: z, razem })) }); }
-    catch (e) { pokaz({ blad: e.message }); }
-    pelnaSynchronizacja();
-  },
+  imdb([p]) { wczytajListe((nazwa, postep) => importujImdb(p, nazwa, postep)); },
   async kopia([p]) {
     try {
       const b = JSON.parse(await p.text());
