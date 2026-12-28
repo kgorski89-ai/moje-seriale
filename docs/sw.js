@@ -1,12 +1,13 @@
 // Pozwala otworzyć aplikację bez internetu. Pliki aplikacji: najpierw sieć, potem kopia,
 // dzięki czemu nowa wersja pojawia się sama. Plakaty: najpierw kopia.
+// Pod tym samym adresem działają też inne aplikacje, więc usuwamy tylko własne stare pamięci („aplikacja-…” i „plakaty-…”).
 const APLIKACJA = 'aplikacja-v1', PLAKATY = 'plakaty-v1', LIMIT = 800;
 const PLIKI = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icons/ikona-192.png',
   ...['app', 'views', 'html', 'store', 'tmdb', 'logic', 'importer', 'backup', 'config', 'sekcje'].map(n => `js/${n}.js`)];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(APLIKACJA).then(c => c.addAll(PLIKI)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(k => Promise.all(k.filter(n => ![APLIKACJA, PLAKATY].includes(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
+  caches.keys().then(k => Promise.all(k.filter(n => /^(aplikacja|plakaty)-/.test(n) && ![APLIKACJA, PLAKATY].includes(n)).map(n => caches.delete(n)))).then(() => self.clients.claim())));
 
 async function zSieci(req) {
   const c = await caches.open(APLIKACJA);

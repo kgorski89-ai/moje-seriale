@@ -64,7 +64,8 @@ export default async function testy() {
     await zapiszUstawienia({ kopiaUrl: null, kopiaKlucz: null, tmdbKey: null });
     location.hash = link.split('#')[1]; await cz(500);
     const o = document.querySelector('#okno'); ok('propozycja wczytania', [o.open, o.textContent.includes(liczba.toLocaleString('pl-PL'))], [true, true]);
-    o.querySelector('[value=tak]').click(); await cz(700);
+    // Schowany panel przeglądarki opóźnia zdarzenie „close”, dlatego czekamy na wynik (klucz zapisuje się na końcu), a nie stały czas.
+    o.querySelector('[value=tak]').click(); for (let i = 0; i < 60 && !S.set.tmdbKey; i++) await cz(100); await cz(200);
     ok('biblioteka i klucz przywrócone', [JSON.stringify(S.user.shows) === JSON.stringify(wzor.shows), JSON.stringify(S.user.movies) === JSON.stringify(wzor.movies), S.set.tmdbKey], [true, true, 'test']);
 
     // Kopie tygodniowe
