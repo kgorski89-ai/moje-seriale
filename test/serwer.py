@@ -43,6 +43,7 @@ TV[1501] = ("Pose", "Pose", [18], "Ended", [(8, (date(2018, 6, 3) - D).days, 7)]
 TV[1502] = ("Oz", "Oz", [18, 80], "Ended", [(8, (date(1998, 7, 12) - D).days, 7)], 55, "HBO")  # rok inny niż na liście
 TV[1503] = ("Rome", "Rome", [18], "Ended", [(8, (date(2015, 7, 12) - D).days, 7)], 55, "HBO")  # inny serial o tym samym tytule
 SLOWA = {"2343": lambda i: i % 2, "158718": lambda i: i % 9 == 0}
+TAGI = ["small town", "<b>noir</b>", "small town"]  # powtórka i znaki HTML
 EXT = {"tt0000209": ("movie", 209), "tt0000114": ("tv", 114), "tt0000113": ("tv", 113)}
 
 def sezony(i):
@@ -88,12 +89,20 @@ def odp(p, q):
         if len(app) > 20: return 400, {}
         for s in sezony(i):
             if f"season/{s['season_number']}" in app: o[f"season/{s['season_number']}"] = s
+        if "keywords" in app: o["keywords"] = {"results": [{"id": n, "name": x} for n, x in enumerate(TAGI)]}
+        if "external_ids" in app: o["external_ids"] = {"imdb_id": f"tt0000{i}" if i == 102 else None}
+        if i == 102 and lang != "pl-PL": o["overview"] = "Longer English overview. " * 20
         return 200, o
     if m := re.fullmatch(r"/tv/(\d+)/season/(\d+)", p):
         s = next(x for x in sezony(int(m[1])) if x["season_number"] == int(m[2]))
         if lang != "pl-PL": [e.update(overview="English episode overview.") for e in s["episodes"]]
         return 200, s
-    if m := re.fullmatch(r"/movie/(\d+)", p): return (200, film(int(m[1]))) if int(m[1]) in MOV else (404, {})
+    if m := re.fullmatch(r"/movie/(\d+)", p):
+        i = int(m[1])
+        if i not in MOV: return 404, {}
+        o = film(i)
+        if "keywords" in q.get("append_to_response", [""])[0]: o |= {"keywords": {"keywords": [{"id": 1, "name": "heist"}]}, "external_ids": {"imdb_id": f"tt0000{i}"}}
+        return 200, o
     if m := re.fullmatch(r"/tv/(\d+)/recommendations", p): return 200, {"results": [tv(i, lang) for i in ZNANE_TV if i != int(m[1]) and (i + int(m[1])) % 2]}
     if m := re.fullmatch(r"/movie/(\d+)/recommendations", p): return 200, {"results": [film(i) for i in ZNANE_MOV if i != int(m[1])]}
     if p == "/search/multi":

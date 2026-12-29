@@ -12,7 +12,7 @@ import { SEKCJE } from './sekcje.js';
 export const ui = {
   q: '', wyniki: null, blad: null, rec: null, zap: null, pop: null, ladujeOdkrywaj: false,
   recTrwa: false, ileRec: {}, panelFiltrow: false,
-  otwarte: new Map(), opis: new Map(), dawno: false, bladSzczegolow: null,
+  otwarte: new Map(), opis: new Map(), wiecej: new Map(), dawno: false, bladSzczegolow: null,
   moje: { zakladka: 'tv', grupaTv: 'wszystkie', grupaFilm: 'watched', szuk: '' },
 };
 
@@ -322,6 +322,19 @@ const naglowekTytulu = (typ, c, meta) => html`<div class="okladka">${c.backdrop 
   <div class="tytulowy">${okladka(typ, c)}<div><h1>${c.title}</h1>${c.origTitle && c.origTitle !== c.title && html`<p class="oryg">${c.origTitle}</p>`}<p class="meta">${meta.filter(Boolean).join(' · ')}</p>
   <p class="meta">${c.genres.map(g => GATUNKI[g]).filter(Boolean).slice(0, 3).join(', ')}</p></div></div>`;
 
+// Opis, a po dotknięciu „Więcej”: dłuższy opis, tagi i strony tytułu w innych serwisach.
+function opisTytulu(typ, id, c) {
+  const d = ui.wiecej.get(`${typ}:${id}`);
+  const strona = (adres, nazwa) => html`<a class="guzik cichy" href="${adres}" target="_blank" rel="noopener">${nazwa}</a>`;
+  return html`${c.overview && html`<p class="opis">${c.overview}</p>`}
+    <button class="tekstowy" data-a="wiecej-o-tytule" data-typ="${typ}" data-id="${id}" aria-expanded="${String(Boolean(d))}">${d ? 'Mniej' : 'Więcej'}</button>
+    ${d && html`<div class="wiecej">
+      ${d.trwa && html`<p class="cicho">Wczytuję…</p>`}${d.blad && html`<p class="cicho">${d.blad}</p>`}
+      ${d.opis?.length > (c.overview ?? '').length && html`<h3>Dłuższy opis po angielsku</h3><p lang="en">${d.opis}</p>`}
+      ${d.tagi?.length > 0 && html`<h3>Tagi</h3><ul class="tagi" lang="en">${d.tagi.map(t => html`<li>${t}</li>`)}</ul>`}
+      <div class="akcje">${strona(`https://www.themoviedb.org/${typ}/${id}?language=pl-PL`, 'Strona w TMDB')}${d.imdb && strona(`https://www.imdb.com/title/${d.imdb}/`, 'Strona w IMDb')}</div></div>`}`;
+}
+
 const stopkaTytulu = (typ, id, w) => html`<section><h2>Moje</h2>${ocenianie(typ, id, w)}
   <label class="notatka">Notatka<textarea data-n="${typ}:${id}" rows="2" placeholder="Np. kto polecił">${w?.note ?? ''}</textarea></label></section>
   ${w && html`<button class="tekstowy grozny" data-a="usun" data-typ="${typ}" data-id="${id}">Usuń z biblioteki</button>`}`;
@@ -348,7 +361,7 @@ export function widokSerial(id) {
     ${w?.status && html`<div class="chipy" role="group" aria-label="Status">${STATUSY.map(([k, n]) => html`<button data-a="status" data-id="${id}" data-v="${k}" aria-pressed="${String(w.status === k)}">${n}</button>`)}</div>`}
     <div class="stan">${pasek(p.ob, p.wyem)}<p>${p.ob} z ${ile(p.wyem, 'odcinka', 'odcinków', 'odcinków')}${p.zapow ? html`<br>Następny odcinek: <b>${kod(p.zapow.s, p.zapow.e)}, ${dzienOpis(p.zapow.air).toLocaleLowerCase('pl')}</b>` : !c.ended && !p.nast ? html`<br>Data kolejnego odcinka nie jest jeszcze znana.` : ''}</p></div>
     ${p.luki.length > 0 && html`<p class="luki">Wcześniej ${odmien(p.luki.length, 'został', 'zostały', 'zostało')} ${ile(p.luki.length, 'nieoznaczony odcinek', 'nieoznaczone odcinki', 'nieoznaczonych odcinków')}. <button class="tekstowy" data-a="luki" data-id="${id}">Zaznacz je</button></p>`}
-    ${c.overview && html`<p class="opis">${c.overview}</p>`}
+    ${opisTytulu('tv', id, c)}
     <section><div class="naglowek-z-akcja"><h2>Sezony</h2>${p.wyem > 0 && html`<button class="tekstowy" data-a="caly" data-id="${id}">${p.ob >= p.wyem ? 'Odznacz cały serial' : 'Zaznacz cały serial'}</button>`}</div>
       ${[...c.seasons.filter(s => s.n > 0), ...c.seasons.filter(s => s.n === 0)].map(s => sezon(id, c, w, s, t))}</section>
     ${gdzieObejrzec(c)}${stopkaTytulu('tv', id, w)}`;
@@ -382,7 +395,7 @@ export function widokFilm(id) {
       ${guzikListy('movie', id)}</div>
     ${ob && html`<p class="luki">${(w.plays || 1) > 1 ? `Obejrzany ${w.plays} razy. ` : ''}<button class="tekstowy" data-a="powtorka" data-id="${id}">${ik('powtorz')}Dodaj kolejny seans</button></p>`}
     <p class="meta premiera">${c.releasePL ? 'Premiera w Polsce' : 'Premiera'}: ${data(c.release)}${c.online && c.online !== c.release ? ` · online: ${data(c.online)}` : ''}</p>
-    ${c.overview && html`<p class="opis">${c.overview}</p>`}
+    ${opisTytulu('movie', id, c)}
     ${gdzieObejrzec(c)}${stopkaTytulu('movie', id, w)}`;
 }
 

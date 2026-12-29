@@ -1,7 +1,7 @@
 import {
   S, wczytaj, zapisz, odswiezZDysku, zapiszUstawienia, zapewnijWpis, wpis, kat, zbior, teraz, liczbaObejrzanych,
 } from './store.js';
-import { pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, sprawdzKlucz, odkryj, poTytulach } from './tmdb.js';
+import { pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, wiecejOTytule, sprawdzKlucz, odkryj, poTytulach } from './tmdb.js';
 import {
   odcinki, wyemitowany, obejrzany, postep, kod, ile, ziarna, ulozPolecenia, dzis, gustZOgladania, gatunkiTmdb, ukryteTytuly, OKRESY,
 } from './logic.js';
@@ -257,6 +257,13 @@ const akcje = {
     try { const o = (await opisyOdcinkow(id, s))[e]; if (ui.opis.has(k)) ui.opis.set(k, o || 'Ten odcinek nie ma jeszcze opisu.'); }
     catch (x) { ui.opis.set(k, x.message); }
     rysuj();
+  },
+  async 'wiecej-o-tytule'({ typ, id }) {
+    const k = `${typ}:${id}`;
+    if (ui.wiecej.delete(k)) return rysuj();
+    ui.wiecej.set(k, { trwa: true }); rysuj();
+    const d = await wiecejOTytule(typ, id).catch(x => ({ blad: x.message }));
+    if (ui.wiecej.has(k)) { ui.wiecej.set(k, d); rysuj(); }
   },
   status({ id, v }) {
     if (wpis('tv', id)?.status === v) return;

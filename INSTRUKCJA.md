@@ -58,6 +58,10 @@ W folderze na Dysku znajdziesz:
 
 Raz dziennie, gdy używasz aplikacji i coś się zmieniło. Zmiany zrobione później tego samego dnia zapiszą się przy następnym otwarciu, w kolejnym dniu. Przycisk **Zrób kopię teraz** jest w Ustawieniach.
 
+## Gdy liczba odcinków się nie zgadza
+
+Baza TMDB zapisuje odcinki tak, jak pokazał je pierwszy nadawca. Netflix czasem dzieli serial inaczej, np. „Kino oczami Cunk” ma w BBC 3 odcinki po 30 minut, a na Netflixie 6 po 15 minut. Zaznaczaj wtedy odcinki proporcjonalnie, a po obejrzeniu całości wybierz **Zaznacz cały serial**. Podział w bazie sprawdzisz przyciskiem **Więcej → Strona w TMDB**.
+
 ## Dla ciekawych: podgląd na komputerze
 
 `python test/serwer.py`, potem <http://localhost:8765> i klucz `test`. Tytuły są wtedy wymyślone.

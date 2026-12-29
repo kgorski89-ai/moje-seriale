@@ -272,6 +272,20 @@ export async function opisyOdcinkow(id, sezon) {
   return opisy.get(k);
 }
 
+// Dodatki po dotknięciu „Więcej”. Angielski opis bywa dłuższy od polskiego, a tagi TMDB ma tylko po angielsku.
+const dodatki = new Map();
+export async function wiecejOTytule(typ, id) {
+  const k = `${typ}:${id}`;
+  if (!dodatki.has(k)) {
+    const d = await api(`/${typ}/${id}`, { language: 'en-US', append_to_response: 'keywords,external_ids' });
+    dodatki.set(k, {
+      opis: d.overview ?? '', imdb: d.external_ids?.imdb_id || null,
+      tagi: [...new Set((d.keywords?.results ?? d.keywords?.keywords ?? []).map(x => x.name))], // seriale: results, filmy: keywords
+    });
+  }
+  return dodatki.get(k);
+}
+
 export async function znajdzPoZewnetrznymId(ids, typ) {
   for (const [pole, zrodlo] of [['imdb', 'imdb_id'], ['tvdb', 'tvdb_id']]) {
     if (!ids?.[pole]) continue;

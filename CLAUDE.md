@@ -53,6 +53,7 @@ Testy czyszczą dane podglądu, tylko na localhost. Nowa funkcja i naprawiony b�
 - **Wspólny adres z innymi aplikacjami.** Baza nazywa się `moje-seriale`, pamięci `aplikacja-…` i `plakaty-…`. `sw.js` usuwa tylko własne pamięci.
 - **Nowy plik w `docs/js/`** dopisz do `PLIKI` w `docs/sw.js`, inaczej aplikacja nie otworzy się bez internetu.
 - **Seriale i filmy to osobne zbiory** (`S.user.shows`, `S.user.movies`). Przy zmianie jednego sprawdź, czy drugi też jej potrzebuje.
+- **Inna liczba odcinków niż na Netflixie to nie błąd kodu.** TMDB zapisuje podział pierwszego nadawcy, np. „Cunk on Cinema” (335981) ma 3 odcinki BBC zamiast 6 z Netflixa. Inne podziały są w `episode_groups`, ale często puste.
 - **Stare dane muszą działać.** Nowe pola są opcjonalne, nazw zapisanych pól nie zmieniaj.
 
 ## Ustalenia Karola

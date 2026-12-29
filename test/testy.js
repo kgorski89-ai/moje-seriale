@@ -64,6 +64,25 @@ export default async function testy() {
   await klik('[data-a=ocena][data-v="2"]'); ok('ocena zdjęta', S.user.movies[207].rating, null);
   await klik('[data-a=film]'); ok('odznaczony pusty film znika', S.user.movies[207], undefined);
 
+  // „Więcej”: dłuższy opis, tagi i strony w innych serwisach
+  const wiecej = () => ({
+    opis: q('.wiecej p[lang]')?.textContent.slice(0, 6) ?? null, tagi: [...document.querySelectorAll('.tagi li')].map(x => x.textContent),
+    linki: [...document.querySelectorAll('.wiecej a')].map(a => a.href),
+  });
+  const guzikWiecej = '[data-a=wiecej-o-tytule]', stronaTmdb = x => `https://www.themoviedb.org/${x}?language=pl-PL`;
+  await idz('#/serial/102'); ok('więcej: najpierw zwinięte', Boolean(q('.wiecej')), false);
+  await klik(guzikWiecej, 300);
+  ok('więcej o serialu', wiecej(), { opis: 'Longer', tagi: ['small town', '<b>noir</b>'], linki: [stronaTmdb('tv/102'), 'https://www.imdb.com/title/tt0000102/'] });
+  await klik(guzikWiecej); ok('więcej: zwinięte ponownie', [Boolean(q('.wiecej')), q(guzikWiecej).textContent], [false, 'Więcej']);
+  await idz('#/serial/101'); await klik(guzikWiecej, 300);
+  ok('więcej: krótszy opis i brak IMDb pominięte', [wiecej().opis, wiecej().linki], [null, [stronaTmdb('tv/101')]]);
+  await idz('#/film/207'); await klik(guzikWiecej, 300);
+  ok('więcej o filmie', wiecej(), { opis: null, tagi: ['heist'], linki: [stronaTmdb('movie/207'), 'https://www.imdb.com/title/tt0000207/'] });
+  const fetchPrawdziwy = window.fetch; window.fetch = async () => { throw new TypeError(); };
+  await idz('#/film/201'); await klik(guzikWiecej, 300);
+  ok('więcej bez internetu', [q('.wiecej .cicho')?.textContent, wiecej().linki], ['Brak połączenia z internetem.', [stronaTmdb('movie/201')]]);
+  window.fetch = fetchPrawdziwy; await idz('#/film/207');
+
   // Listy
   await klik('[data-a=listy]'); q('#nlo').value = 'Test <b>'; await klik('[data-a=nowa-lista-okno]'); q('#okno').close(); await cz(60);
   ok('nowa lista', S.user.lists.at(-1).items, ['movie:207']);
@@ -127,7 +146,7 @@ export default async function testy() {
   await idz(`#/lista/${lWkl.id}`); await klik('[data-a=usun-liste]', 200); for (const n of [1500, 1501, 1502]) delete S.user.shows[n];
 
   // Wyszukiwanie i polecenia
-  await idz('#/odkrywaj', 1200);
+  await idz('#/odkrywaj', 1200); for (let i = 0; i < 50 && V.ui.recTrwa; i++) await cz(100); // stałe sekcje wczytują się na końcu
   const rec = V.ui.rec.tv.map(x => x.id); ok('polecenia bez moich tytułów', rec.filter(i => S.user.shows[i]?.status), []);
   ok('są polecenia', rec.length > 0, true);
   const kafle = k => [...document.querySelectorAll(`[data-rzad="${k}"] a`)].map(a => a.getAttribute('href').split('/').pop());
