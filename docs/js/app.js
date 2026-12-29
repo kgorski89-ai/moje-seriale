@@ -1,7 +1,9 @@
 import {
   S, wczytaj, zapisz, odswiezZDysku, zapiszUstawienia, zapewnijWpis, wpis, kat, zbior, teraz, liczbaObejrzanych,
 } from './store.js';
-import { pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, wiecejOTytule, sprawdzKlucz, odkryj, poTytulach } from './tmdb.js';
+import {
+  pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, wiecejOTytule, zTagiem, sprawdzKlucz, odkryj, poTytulach,
+} from './tmdb.js';
 import {
   odcinki, wyemitowany, obejrzany, postep, kod, ile, ziarna, ulozPolecenia, dzis, gustZOgladania, gatunkiTmdb, ukryteTytuly, OKRESY,
 } from './logic.js';
@@ -32,10 +34,10 @@ function podmien(el, tresc) {
 }
 
 function rysuj() {
-  const [a = '', b] = trasa();
+  const [a = '', b, ...reszta] = trasa();
   const widoki = {
     '': W.widokDalej, kalendarz: W.widokKalendarz, odkrywaj: W.widokOdkrywaj, moje: W.widokMoje, lista: () => W.widokLista(b),
-    serial: () => W.widokSerial(b), film: () => W.widokFilm(b), ustawienia: W.widokUstawienia, import: W.widokImport, imdb: W.widokImdb,
+    serial: () => W.widokSerial(b), film: () => W.widokFilm(b), tag: () => W.widokTag(b, ...reszta), ustawienia: W.widokUstawienia, import: W.widokImport, imdb: W.widokImdb,
   };
   podmien(ekran, (widoki[a] ?? W.widokDalej)());
   const glowna = ['', 'kalendarz', 'odkrywaj', 'moje'].includes(a) ? a : null;
@@ -47,14 +49,30 @@ async function przejscie() {
   if (stos.length) przewiniecia.set(stos.at(-1), scrollY);
   const wstecz = stos.at(-2) === location.hash;
   if (wstecz) stos.pop(); else stos.push(location.hash);
-  const [a = '', b] = trasa();
+  const [a = '', b, ...reszta] = trasa();
   if (a === 'polacz') return polaczZLinku(b);
   ui.bladSzczegolow = null;
   if (a === 'imdb' && !ui.imdb?.trwa) ui.imdb = null;
+  // Nowe wejście w tag zaczyna od seriali albo filmów, zależnie skąd przychodzimy. Po „Wstecz” zostaje wybrana zakładka.
+  if (a === 'tag' && !wstecz && ui.tagi.has(kluczTagu())) ui.tagi.get(kluczTagu()).typ = b;
   rysuj();
   scrollTo(0, wstecz ? przewiniecia.get(location.hash) ?? 0 : 0);
   if (a === 'serial' || a === 'film') wczytajSzczegoly(a === 'serial' ? 'tv' : 'movie', b);
+  if (a === 'tag') wczytajTag(b, ...reszta);
   if (a === 'odkrywaj') wczytajOdkrywaj();
+}
+
+// Adres: #/tag/<typ i numer tytułu, z którego przychodzimy>/<numer tagu>/<nazwa>
+const kluczTagu = () => trasa().slice(1, 4).join('/');
+async function wczytajTag(typ, id, tag) {
+  const k = `${typ}/${id}/${tag}`, jest = ui.tagi.get(k);
+  if (jest && !jest.blad) return;
+  ui.tagi.set(k, { typ }); rysuj();
+  try {
+    const [tv, movie] = await Promise.all(['tv', 'movie'].map(t => zTagiem(t, tag)));
+    Object.assign(ui.tagi.get(k), { tv, movie });
+  } catch (e) { ui.tagi.set(k, { typ, blad: e.message }); }
+  if (kluczTagu() === k) rysuj();
 }
 
 async function wczytajSzczegoly(typ, id) {
@@ -169,7 +187,8 @@ function szukajZaChwile(q) {
   }, 300);
 }
 
-const skrotZListy = (typ, id) => [...(ui.wyniki ?? []), ...Object.values(ui.rec ?? {}).flat(), ...(ui.zap?.filmy ?? []), ...(ui.zap?.seriale ?? []), ...(ui.pop?.seriale ?? []), ...(ui.pop?.filmy ?? [])]
+const skrotZListy = (typ, id) => [...(ui.wyniki ?? []), ...Object.values(ui.rec ?? {}).flat(), ...(ui.zap?.filmy ?? []), ...(ui.zap?.seriale ?? []), ...(ui.pop?.seriale ?? []), ...(ui.pop?.filmy ?? []),
+  ...[...ui.tagi.values()].flatMap(t => [...(t.tv ?? []), ...(t.movie ?? [])])]
   .find(x => x.typ === typ && String(x.id) === String(id));
 
 // ───────── Dymek z „Cofnij” i okna ─────────
@@ -218,7 +237,12 @@ const zSezonu = (c, n) => c.seasons.find(s => s.n === n).eps.map(e => ({ s: n, e
 
 const akcje = {
   wstecz() { if (stos.length > 1) history.back(); else location.replace('#/'); },
-  ponow() { ui.bladSzczegolow = null; rysuj(); const [a, b] = trasa(); wczytajSzczegoly(a === 'serial' ? 'tv' : 'movie', b); },
+  ponow() {
+    const [a, b, ...reszta] = trasa();
+    if (a === 'tag') return wczytajTag(b, ...reszta);
+    ui.bladSzczegolow = null; rysuj(); wczytajSzczegoly(a === 'serial' ? 'tv' : 'movie', b);
+  },
+  'zakladka-tagu'({ k, v }) { ui.tagi.get(k).typ = v; rysuj(); },
 
   odcinek({ id, s, e }, el) {
     s = Number(s); e = Number(e);

@@ -150,8 +150,8 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .opis { margin-top: 16px; max-width: 65ch; }
 .wiecej h3 { margin-top: 12px; }
 .wiecej p { max-width: 65ch; }
-.tagi { display: flex; flex-wrap: wrap; gap: 6px; }
-.tagi li { padding: 4px 10px; border-radius: 14px; background: var(--pole); border: 1px solid var(--linia); font-size: 14px; }
+.tagi { display: flex; flex-wrap: wrap; gap: 8px; }
+.tagi a { display: flex; align-items: center; min-height: 40px; padding: 4px 14px; border-radius: 20px; background: var(--pole); border: 1px solid var(--linia); font-size: 15px; text-decoration: none; }
 .naglowek-z-akcja { display: flex; justify-content: space-between; align-items: center; margin: 24px 0 8px; }
 .naglowek-z-akcja h2 { margin: 0; }
 

@@ -1,7 +1,7 @@
 // Testy w przeglądarce: otwórz podgląd (test/serwer.py), a w konsoli wpisz:
 //   (await import('/test/testy.js')).default()
 export default async function testy() {
-  const { S, zapiszUstawienia } = await import('/js/store.js');
+  const { S, zapiszUstawienia, usunZKatalogu } = await import('/js/store.js');
   await zapiszUstawienia({ tmdbKey: 'test' }); // klucz przyjmowany tylko przez test/serwer.py
   const L = await import('/js/logic.js');
   const cz = ms => new Promise(r => setTimeout(r, ms));
@@ -14,6 +14,7 @@ export default async function testy() {
   // Czysty stan i import z pliku ZIP
   const plik = async (typ, n, u) => { const dt = new DataTransfer(); dt.items.add(new File([await (await fetch(u)).blob()], n)); const i = q(`[data-p=${typ}]`); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); };
   Object.assign(S.user, { shows: {}, movies: {}, lists: [], hidden: {} }); await zapiszUstawienia({ filtry: undefined });
+  await usunZKatalogu([...S.cat.keys()].filter(k => k.startsWith('rec:tag:'))); // listy tagów z poprzedniego przebiegu
   const V = await import('/js/views.js');
   for (const proba of [1, 2]) {
     V.ui.import = undefined; await idz('#/moje'); await idz('#/import'); await plik('trakt', 't.zip', '/mock/trakt.zip'); await cz(2500);
@@ -67,12 +68,24 @@ export default async function testy() {
   // „Więcej”: dłuższy opis, tagi i strony w innych serwisach
   const wiecej = () => ({
     opis: q('.wiecej p[lang]')?.textContent.slice(0, 6) ?? null, tagi: [...document.querySelectorAll('.tagi li')].map(x => x.textContent),
-    linki: [...document.querySelectorAll('.wiecej a')].map(a => a.href),
+    linki: [...document.querySelectorAll('.wiecej .akcje a')].map(a => a.href),
   });
   const guzikWiecej = '[data-a=wiecej-o-tytule]', stronaTmdb = x => `https://www.themoviedb.org/${x}?language=pl-PL`;
   await idz('#/serial/102'); ok('więcej: najpierw zwinięte', Boolean(q('.wiecej')), false);
   await klik(guzikWiecej, 300);
   ok('więcej o serialu', wiecej(), { opis: 'Longer', tagi: ['small town', '<b>noir</b>'], linki: [stronaTmdb('tv/102'), 'https://www.imdb.com/title/tt0000102/'] });
+
+  // Tag otwiera ekran z innymi serialami i filmami
+  const naTagu = () => [q('h1').textContent, q('.zakladki [aria-pressed=true]')?.textContent, [...document.querySelectorAll('.siatka a')].map(a => a.getAttribute('href'))];
+  await klik('.tagi a', 500); ok('tag: inne seriale, bez tego samego', naTagu(), ['small town', 'Seriale', ['#/serial/114', '#/serial/113']]);
+  await klik('.siatka [data-a=obserwuj][data-id="114"]', 400); ok('tag: obserwuj z ekranu tagu', [S.user.shows[114].status, S.user.shows[114].title, naTagu()[2].length], ['planned', 'Ostatni prom', 2]);
+  await klik(dymek(0)); ok('tag: cofnięte', S.user.shows[114], undefined);
+  await klik('[data-a=zakladka-tagu][data-v=movie]'); ok('tag: filmy', naTagu(), ['small town', 'Filmy', ['#/film/208']]);
+  const adresTagu = location.hash; await klik('.siatka a', 600); await idz(adresTagu); ok('tag: powrót z filmu na tę samą zakładkę', naTagu()[1], 'Filmy');
+  await idz('#/serial/102'); ok('tag: powrót do rozwiniętego „Więcej”', [location.hash, Boolean(q('.tagi'))], ['#/serial/102', true]);
+  await klik('.tagi a', 300); ok('tag: nowe wejście z serialu zaczyna od seriali', naTagu()[1], 'Seriale'); await idz('#/serial/102');
+  await klik('.tagi li:nth-child(2) a', 500); ok('tag: bez wyników i bez wstrzyknięcia', [naTagu()[0], q('#ekran > .cicho').textContent], ['<b>noir</b>', 'Nie ma innych seriali z tym tagiem.']);
+  await idz('#/serial/102');
   await klik(guzikWiecej); ok('więcej: zwinięte ponownie', [Boolean(q('.wiecej')), q(guzikWiecej).textContent], [false, 'Więcej']);
   await idz('#/serial/101'); await klik(guzikWiecej, 300);
   ok('więcej: krótszy opis i brak IMDb pominięte', [wiecej().opis, wiecej().linki], [null, [stronaTmdb('tv/101')]]);
@@ -81,7 +94,9 @@ export default async function testy() {
   const fetchPrawdziwy = window.fetch; window.fetch = async () => { throw new TypeError(); };
   await idz('#/film/201'); await klik(guzikWiecej, 300);
   ok('więcej bez internetu', [q('.wiecej .cicho')?.textContent, wiecej().linki], ['Brak połączenia z internetem.', [stronaTmdb('movie/201')]]);
-  window.fetch = fetchPrawdziwy; await idz('#/film/207');
+  await idz('#/tag/tv/101/9/heist', 400); ok('tag bez internetu', q('.pusto p')?.textContent, 'Brak połączenia z internetem.');
+  window.fetch = fetchPrawdziwy; await klik('[data-a=ponow]', 500); ok('tag: ponowna próba', q('#ekran > .cicho')?.textContent, 'Nie ma innych seriali z tym tagiem.');
+  await idz('#/film/207');
 
   // Listy
   await klik('[data-a=listy]'); q('#nlo').value = 'Test <b>'; await klik('[data-a=nowa-lista-okno]'); q('#okno').close(); await cz(60);

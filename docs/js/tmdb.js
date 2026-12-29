@@ -278,13 +278,22 @@ export async function wiecejOTytule(typ, id) {
   const k = `${typ}:${id}`;
   if (!dodatki.has(k)) {
     const d = await api(`/${typ}/${id}`, { language: 'en-US', append_to_response: 'keywords,external_ids' });
+    // Seriale mają tagi w results, filmy w keywords. Ten sam tag bywa w bazie pod dwoma numerami, łączymy je znakiem | („lub”).
+    const tagi = new Map();
+    for (const x of d.keywords?.results ?? d.keywords?.keywords ?? []) tagi.set(x.name, [...(tagi.get(x.name) ?? []), x.id]);
     dodatki.set(k, {
       opis: d.overview ?? '', imdb: d.external_ids?.imdb_id || null,
-      tagi: [...new Set((d.keywords?.results ?? d.keywords?.keywords ?? []).map(x => x.name))], // seriale: results, filmy: keywords
+      tagi: [...tagi].map(([nazwa, numery]) => ({ nazwa, id: numery.join('|') })),
     });
   }
   return dodatki.get(k);
 }
+
+// Do 60 najpopularniejszych tytułów z tagiem. Bez progu ocen, bo tytuły z rzadkimi tagami mają mało głosów.
+export const zTagiem = (typ, tag) => zapamietane(`tag:${typ}:${tag}`, 3, async () => {
+  const strony = await Promise.all([1, 2, 3].map(page => api(`/discover/${typ}`, { with_keywords: tag, sort_by: 'popularity.desc', include_adult: false, page })));
+  return strony.flatMap(r => r.results).map(x => bezOpisu(x, typ));
+});
 
 export async function znajdzPoZewnetrznymId(ids, typ) {
   for (const [pole, zrodlo] of [['imdb', 'imdb_id'], ['tvdb', 'tvdb_id']]) {

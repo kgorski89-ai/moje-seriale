@@ -12,7 +12,7 @@ import { SEKCJE } from './sekcje.js';
 export const ui = {
   q: '', wyniki: null, blad: null, rec: null, zap: null, pop: null, ladujeOdkrywaj: false,
   recTrwa: false, ileRec: {}, panelFiltrow: false,
-  otwarte: new Map(), opis: new Map(), wiecej: new Map(), dawno: false, bladSzczegolow: null,
+  otwarte: new Map(), opis: new Map(), wiecej: new Map(), tagi: new Map(), dawno: false, bladSzczegolow: null,
   moje: { zakladka: 'tv', grupaTv: 'wszystkie', grupaFilm: 'watched', szuk: '' },
 };
 
@@ -331,7 +331,8 @@ function opisTytulu(typ, id, c) {
     ${d && html`<div class="wiecej">
       ${d.trwa && html`<p class="cicho">Wczytuję…</p>`}${d.blad && html`<p class="cicho">${d.blad}</p>`}
       ${d.opis?.length > (c.overview ?? '').length && html`<h3>Dłuższy opis po angielsku</h3><p lang="en">${d.opis}</p>`}
-      ${d.tagi?.length > 0 && html`<h3>Tagi</h3><ul class="tagi" lang="en">${d.tagi.map(t => html`<li>${t}</li>`)}</ul>`}
+      ${d.tagi?.length > 0 && html`<h3>Tagi</h3><ul class="tagi" lang="en">${d.tagi.map(t =>
+        html`<li><a href="#/tag/${typ}/${id}/${t.id}/${encodeURIComponent(t.nazwa)}">${t.nazwa}</a></li>`)}</ul>`}
       <div class="akcje">${strona(`https://www.themoviedb.org/${typ}/${id}?language=pl-PL`, 'Strona w TMDB')}${d.imdb && strona(`https://www.imdb.com/title/${d.imdb}/`, 'Strona w IMDb')}</div></div>`}`;
 }
 
@@ -397,6 +398,18 @@ export function widokFilm(id) {
     <p class="meta premiera">${c.releasePL ? 'Premiera w Polsce' : 'Premiera'}: ${data(c.release)}${c.online && c.online !== c.release ? ` · online: ${data(c.online)}` : ''}</p>
     ${opisTytulu('movie', id, c)}
     ${gdzieObejrzec(c)}${stopkaTytulu('movie', id, w)}`;
+}
+
+// Inne tytuły z tym samym tagiem. Bez tytułu, z którego przyszliśmy, i bez „Nie polecaj”.
+export function widokTag(typ, id, tag, nazwa = '') {
+  const k = `${typ}/${id}/${tag}`, t = ui.tagi.get(k), glowa = gora(decodeURIComponent(nazwa), { wstecz: true });
+  if (t?.blad) return html`${glowa}${pusto('Nie udało się wczytać', t.blad, html`<button class="guzik" data-a="ponow">Spróbuj ponownie</button>`)}`;
+  if (!t?.tv) return html`${glowa}<p class="cicho">Wczytuję…</p>`;
+  const lista = t[t.typ].filter(x => !(x.typ === typ && x.id === Number(id)) && !S.user.hidden[`${x.typ}:${x.id}`]);
+  return html`${glowa}<div class="zakladki" role="group" aria-label="Rodzaj">${[['tv', 'Seriale'], ['movie', 'Filmy']].map(([v, n]) =>
+    html`<button data-a="zakladka-tagu" data-k="${k}" data-v="${v}" aria-pressed="${String(t.typ === v)}">${n}</button>`)}</div>
+    ${lista.length ? html`<ul class="siatka">${lista.map(x => kafel(x))}</ul>`
+      : html`<p class="cicho">Nie ma innych ${t.typ === 'tv' ? 'seriali' : 'filmów'} z tym tagiem.</p>`}`;
 }
 
 // ───────── Ustawienia i import ─────────

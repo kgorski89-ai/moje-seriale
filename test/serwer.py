@@ -89,7 +89,7 @@ def odp(p, q):
         if len(app) > 20: return 400, {}
         for s in sezony(i):
             if f"season/{s['season_number']}" in app: o[f"season/{s['season_number']}"] = s
-        if "keywords" in app: o["keywords"] = {"results": [{"id": n, "name": x} for n, x in enumerate(TAGI)]}
+        if "keywords" in app: o["keywords"] = {"results": [{"id": n, "name": x} for n, x in enumerate(TAGI, 501)]}
         if "external_ids" in app: o["external_ids"] = {"imdb_id": f"tt0000{i}" if i == 102 else None}
         if i == 102 and lang != "pl-PL": o["overview"] = "Longer English overview. " * 20
         return 200, o
@@ -115,6 +115,9 @@ def odp(p, q):
     if p == "/search/tv":
         s, r = q["query"][0].lower(), q.get("first_air_date_year", [""])[0]
         return 200, {"results": [tv(i, lang) for i in TV if s in TV[i][1].lower() and sezony(i) and sezony(i)[0]["episodes"][0]["air_date"].startswith(r)]}
+    if p.startswith("/discover/") and "with_keywords" in q and "vote_count.gte" not in q:  # ekran tagu; „small town” ma dwa numery
+        jest = q["with_keywords"] == ["501|503"] and q["page"] == ["1"]
+        return 200, {"results": [] if not jest else [tv(i, lang) for i in (102, 114, 113)] if p.endswith("tv") else [film(208)]}
     if p.startswith("/discover/") and "vote_count.gte" in q:
         typ, jeden = p[10:], lambda k, x=None: q.get(k, [x])[0]
         data = "first_air_date" if typ == "tv" else "release_date"
