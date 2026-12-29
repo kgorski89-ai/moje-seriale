@@ -102,6 +102,8 @@ button { cursor: pointer; background: none; border: 0; padding: 0; }
 .filtry + h2 { margin-top: 14px; }
 .filtry summary b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .filtry p { font-size: 15px; color: var(--cichy); margin-top: 8px; }
+.filtry > small { display: block; margin-bottom: 16px; }
+.filtry .tekstowy + small { margin-top: 2px; }
 .filtry .chipy { flex-wrap: wrap; overflow: visible; margin: 8px 0 16px; padding: 0; }
 
 .rzad { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 2px 16px 6px; scroll-snap-type: x proximity; scroll-padding: 16px; scrollbar-width: none; }

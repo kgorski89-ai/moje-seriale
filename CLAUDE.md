@@ -11,7 +11,7 @@ Najpierw znajdź miejsce wyszukiwaniem, potem czytaj tylko ten fragment. Pliki `
 | Plik | Co w nim jest | Kiedy tu zajrzeć |
 |---|---|---|
 | `docs/js/config.js` | numer wersji, adresy TMDB, język i kraj | nowa wersja |
-| `docs/js/logic.js` | czysta logika: postęp, premiery, polecenia, statystyki, wagi | reguły i obliczenia |
+| `docs/js/logic.js` | czysta logika: postęp, premiery, polecenia, statystyki, wagi, dostępność na platformach | reguły i obliczenia |
 | `docs/js/store.js` | dane w IndexedDB: `S.user` (biblioteka), `S.set` (ustawienia), `S.cat` (dane z TMDB) | zapis i odczyt, nowe pole |
 | `docs/js/tmdb.js` | pytania do TMDB | wyszukiwanie, odcinki, źródła poleceń |
 | `docs/js/sekcje.js` | stałe sekcje w „Odkrywaj” | zmiana list tytułów |
@@ -54,10 +54,12 @@ Testy czyszczą dane podglądu, tylko na localhost. Nowa funkcja i naprawiony b�
 - **Nowy plik w `docs/js/`** dopisz do `PLIKI` w `docs/sw.js`, inaczej aplikacja nie otworzy się bez internetu.
 - **Seriale i filmy to osobne zbiory** (`S.user.shows`, `S.user.movies`). Przy zmianie jednego sprawdź, czy drugi też jej potrzebuje.
 - **Inna liczba odcinków niż na Netflixie to nie błąd kodu.** TMDB zapisuje podział pierwszego nadawcy, np. „Cunk on Cinema” (335981) ma 3 odcinki BBC zamiast 6 z Netflixa. Inne podziały są w `episode_groups`, ale często puste.
+- **Platformy w filtrach.** Listy z TMDB nie mówią, gdzie tytuł jest dostępny, więc `dostepneNa` pyta o każdy osobno (najwyżej 100 z listy, pamięć 7 dni). Sklepy (np. Google Play) są pominięte w `SKLEPY`, obejmuje je „Za dopłatą”.
 - **Stare dane muszą działać.** Nowe pola są opcjonalne, nazw zapisanych pól nie zmieniaj.
 
 ## Ustalenia Karola
 
 - Prostota przede wszystkim: 4 stopnie ocen, daty obejrzenia niepotrzebne.
 - Polecenia w około 80% wynikają z oglądania. Oceny mają mały wpływ, ich brak żadnego. „Nie polecaj” uczy system.
+- Filtr platform (29.12.2026): w „Odkrywaj” i „Moje”, platforma = abonament i darmowe. „Za dopłatą” to osobny przycisk, domyślnie wyłączony.
 - Interfejs i rozmowa po polsku, w tekstach półpauza (–), nigdy długa pauza.

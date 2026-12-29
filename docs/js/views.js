@@ -5,6 +5,7 @@ import { html, ik } from './html.js';
 import {
   dzis, plusDni, kod, ile, odmien, OCENY, GATUNKI, GRUPY, odcinki, wyemitowany, obejrzany, postep, grupa,
   coDalej, premiery, bezDaty, statystyki, obejrzanyCaly, etap, OKRESY, GATUNKI_FILTRA, gatunkiTmdb, pasuje,
+  DOPLATA, skrotDostepnosci, naPlatformach,
 } from './logic.js';
 import { SEKCJE } from './sekcje.js';
 
@@ -12,8 +13,9 @@ import { SEKCJE } from './sekcje.js';
 export const ui = {
   q: '', wyniki: null, blad: null, rec: null, zap: null, pop: null, ladujeOdkrywaj: false,
   recTrwa: false, ileRec: {}, panelFiltrow: false,
+  naPlat: new Set(), panelPlatform: false, wszystkiePlatformy: false,
   otwarte: new Map(), opis: new Map(), wiecej: new Map(), tagi: new Map(), dawno: false, bladSzczegolow: null,
-  moje: { zakladka: 'tv', grupaTv: 'wszystkie', grupaFilm: 'watched', szuk: '' },
+  moje: { zakladka: 'tv', grupaTv: 'wszystkie', grupaFilm: 'watched', szuk: '', plat: [] },
 };
 
 const plakat = (x, roz = 'w342') => (x.poster
@@ -163,15 +165,30 @@ const rzad = (k, l, o) => {
     ${l.length > n && html`<li class="kafel wiecej"><button data-a="wiecej" data-k="${k}" data-n="${n + NA_RAZ}">Pokaż więcej</button></li>`}</ul>`;
 };
 
-export const filtry = () => S.set.filtry ?? { gat: [], lata: [] };
+// Platformy do wyboru, wspólne dla „Odkrywaj” i „Moje”: najpierw największe i te już wybrane, reszta po „Pokaż wszystkie”.
+const PLATFORMY_NA_START = 10;
+const listaPlatform = () => S.cat.get('rec:platformy')?.items ?? [];
+const nazwaPlatformy = id => (id === DOPLATA ? 'Za dopłatą' : listaPlatform().find(p => p.id === id)?.name ?? 'Inna platforma');
+function wyborPlatform(akcja, wybrane) {
+  const l = listaPlatform(), widac = l.filter((p, i) => ui.wszystkiePlatformy || i < PLATFORMY_NA_START || wybrane.includes(p.id));
+  return html`${l.length ? html`
+    <div class="chipy" role="group" aria-label="Platforma">${[...widac.map(p => p.id), DOPLATA].map(id =>
+      html`<button data-a="${akcja}" data-k="plat" data-v="${id}" aria-pressed="${String(wybrane.includes(id))}">${nazwaPlatformy(id)}</button>`)}</div>
+    ${widac.length < l.length && html`<button class="tekstowy" data-a="wszystkie-platformy">Pokaż wszystkie platformy (${l.length})</button>`}
+    <small>Platformy pokazują abonament i darmowe. „Za dopłatą” to wypożyczenie lub zakup w dowolnym serwisie. Dane: JustWatch</small>`
+    : html`<p class="cicho">Lista platform pojawi się po połączeniu z internetem.</p>`}`;
+}
+
+export const filtry = () => ({ gat: [], lata: [], plat: [], ...S.set.filtry });
 
 function panelFiltrow() {
   const f = filtry();
-  const nazwy = [...f.gat.map(g => GATUNKI[g]), ...OKRESY.filter(o => f.lata.includes(o.k)).map(o => o.nazwa)];
+  const nazwy = [...f.plat.map(nazwaPlatformy), ...f.gat.map(g => GATUNKI[g]), ...OKRESY.filter(o => f.lata.includes(o.k)).map(o => o.nazwa)];
   const grupa = (k, tytul, l) => html`<p id="f-${k}">${tytul}</p><div class="chipy" role="group" aria-labelledby="f-${k}">${l.map(([v, n]) =>
     html`<button data-a="filtr" data-k="${k}" data-v="${v}" aria-pressed="${String(f[k].includes(v))}">${n}</button>`)}</div>`;
   return html`<details class="zwijane filtry" ${ui.panelFiltrow && { __html: 'open' }} data-t="panelFiltrow">
-    <summary>Filtry <b>${nazwy.join(', ') || 'gatunek i lata produkcji'}</b>${ik('wdol')}</summary>
+    <summary>Filtry <b>${nazwy.join(', ') || 'platforma, gatunek i lata'}</b>${ik('wdol')}</summary>
+    <p>Platforma</p>${wyborPlatform('filtr', f.plat)}
     ${grupa('lata', 'Lata produkcji', OKRESY.map(o => [o.k, o.nazwa]))}
     ${grupa('gat', 'Gatunek', GATUNKI_FILTRA.map(g => [g, GATUNKI[g]]))}
     <div class="akcje"><button class="guzik cichy" data-a="zamknij-filtry">Gotowe</button>
@@ -193,13 +210,13 @@ export function wynikiSzukania() {
 
 export function trescOdkrywaj() {
   if (ui.q.trim().length > 1) return wynikiSzukania();
-  const cz = [], f = filtry(), filtruje = f.gat.length + f.lata.length > 0;
+  const cz = [], f = filtry(), filtruje = f.gat.length + f.lata.length + f.plat.length > 0;
   const sekcja = (k, tyt, l, o, pusta) => {
-    const widoczne = (l ?? []).filter(x => pasuje(x, f) && !S.user.hidden[`${x.typ}:${x.id}`]);
+    const widoczne = (l ?? []).filter(x => pasuje(x, f) && (!f.plat.length || ui.naPlat.has(`${x.typ}:${x.id}`)) && !S.user.hidden[`${x.typ}:${x.id}`]);
     if (widoczne.length) cz.push(html`<h2>${tyt}</h2>${rzad(k, widoczne, o)}`);
     else if (pusta && filtruje) cz.push(html`<h2>${tyt}</h2><p class="cicho">${pusta}</p>`);
   };
-  const brak = ui.recTrwa ? 'Szukam propozycji…' : 'Nic nie pasuje do tych filtrów.';
+  const brak = ui.recTrwa ? 'Szukam propozycji…' : ui.blad ?? 'Nic nie pasuje do tych filtrów.';
   const brakTv = f.gat.length && !gatunkiTmdb('tv', f.gat).length ? `W bazie TMDB seriale nie mają gatunku: ${f.gat.map(g => GATUNKI[g]).join(', ')}.` : brak;
   const brakFilmow = f.gat.length && !gatunkiTmdb('movie', f.gat).length ? `W bazie TMDB filmy nie mają gatunku: ${f.gat.map(g => GATUNKI[g]).join(', ')}.` : brak;
   sekcja('tv', 'Seriale dla Ciebie', ui.rec?.tv, { ukryj: true }, brakTv);
@@ -223,15 +240,27 @@ export const widokOdkrywaj = () => html`${gora('Odkrywaj')}
 const zakladki = akt => html`<nav class="zakladki" aria-label="Biblioteka">${[['tv', 'Seriale'], ['movie', 'Filmy'], ['listy', 'Listy'], ['staty', 'Statystyki']]
   .map(([k, n]) => html`<button data-a="zakladka" data-k="${k}" aria-pressed="${String(akt === k)}">${n}</button>`)}</nav>`;
 
+const naMoich = (typ, w) => naPlatformach(skrotDostepnosci(kat(typ, w.id)?.prov), ui.moje.plat);
+
+export function panelPlatform() {
+  const { plat } = ui.moje;
+  return html`<details class="zwijane filtry" ${ui.panelPlatform && { __html: 'open' }} data-t="panelPlatform">
+    <summary>Platformy <b>${plat.map(nazwaPlatformy).join(', ') || 'wszystkie'}</b>${ik('wdol')}</summary>
+    ${wyborPlatform('platforma', plat)}
+    ${plat.length > 0 && html`<div class="akcje"><button class="tekstowy" data-a="wyczysc-platformy">Wyczyść platformy</button></div>`}
+  </details>`;
+}
+
 export function listaMoje() {
   const { zakladka: z, szuk } = ui.moje;
   const g = z === 'tv' ? ui.moje.grupaTv : ui.moje.grupaFilm;
   const t = dzis();
   const lista = Object.values(z === 'tv' ? S.user.shows : S.user.movies)
+    .filter(w => naMoich(z, w))
     .filter(w => w.title.toLocaleLowerCase('pl').includes(szuk.trim().toLocaleLowerCase('pl')))
     .filter(w => (z === 'tv' ? (g === 'wszystkie' ? w.status : grupa(w, kat('tv', w.id), t) === g) : (w.status ?? 'bez') === g))
     .sort((a, b) => a.title.localeCompare(b.title, 'pl'));
-  if (!lista.length) return html`<p class="cicho">${szuk ? 'Brak takiego tytułu w tej grupie.' : 'Ta grupa jest pusta.'}</p>`;
+  if (!lista.length) return html`<p class="cicho">${szuk ? 'Brak takiego tytułu w tej grupie.' : ui.moje.plat.length ? 'W tej grupie nic nie jest teraz dostępne na wybranych platformach.' : 'Ta grupa jest pusta.'}</p>`;
   return html`<ul class="siatka">${lista.map(w => {
     const c = z === 'tv' && kat('tv', w.id);
     const p = c && postep(w, c, t);
@@ -243,7 +272,7 @@ export function listaMoje() {
 
 function grupyMoje() {
   const z = ui.moje.zakladka, t = dzis(), n = {};
-  const wsz = Object.values(z === 'tv' ? S.user.shows : S.user.movies);
+  const wsz = Object.values(z === 'tv' ? S.user.shows : S.user.movies).filter(w => naMoich(z, w));
   for (const w of wsz) { const g = z === 'tv' ? grupa(w, kat('tv', w.id), t) : w.status ?? 'bez'; n[g] = (n[g] ?? 0) + 1; }
   const nazwy = z === 'tv' ? { wszystkie: 'Wszystkie', ...GRUPY } : { watched: 'Obejrzane', planned: 'Obserwowane', bez: 'Tylko na listach' };
   n.wszystkie = wsz.filter(w => w.status).length;
@@ -283,7 +312,7 @@ export function widokMoje() {
   const z = ui.moje.zakladka;
   return html`${gora('Moje')}${zakladki(z)}${z === 'listy' ? widokListy() : z === 'staty' ? widokStaty() : html`
     <form class="szukaj" role="search" data-f="nic">${ik('lupa')}<input id="szuk-moje" type="search" placeholder="Szukaj w bibliotece" aria-label="Szukaj w bibliotece" autocomplete="off" value="${ui.moje.szuk}"></form>
-    ${grupyMoje()}<div id="lista-moje">${listaMoje()}</div>`}`;
+    <div id="platformy-moje">${panelPlatform()}</div>${grupyMoje()}<div id="lista-moje">${listaMoje()}</div>`}`;
 }
 
 export function widokLista(id) {

@@ -67,6 +67,11 @@ export default async function testy() {
   ok('okresy bez dziur', [1950, 1999, 2000, 2010, 2011, 2020, 2021, 2024, 2025, 2031, null].map(L.okres), ['do1999', 'do1999', '2000', '2000', '2011', '2011', '2021', '2021', 'od2025', 'od2025', null]);
   const fi = (x, gat, l = []) => L.pasuje(x, { gat, lata: l });
   ok('filtr gatunku i lat', [fi({ genres: [10765], year: 2022 }, [878]), fi({ genres: [KOM], year: 2022 }, [KRYM]), fi({ genres: [KOM], year: 2022 }, [KRYM, KOM], ['2021']), fi({ genres: [KOM], year: 2015 }, [KOM], ['2021', 'od2025']), fi({ genres: [], year: null }, [], ['2021']), fi({ genres: [], year: null }, [])], [true, false, true, false, false, true]);
+  const s = (...ids) => ids.map(id => ({ id }));
+  ok('skrót dostępności', [{ abo: s(8, 8, 337), wyp: [], kup: [] }, { abo: [], wyp: s(2), kup: [] }, { abo: s(8), wyp: [], kup: s(2) }, null, undefined].map(L.skrotDostepnosci), [[8, 337], ['doplata'], [8, 'doplata'], [], []]);
+  ok('filtr platform', [L.naPlatformach([], []), L.naPlatformach([8], [8, 337]), L.naPlatformach([8], [337]), L.naPlatformach(['doplata'], [8]), L.naPlatformach(['doplata'], [8, 'doplata'])], [true, true, false, false, true]);
+  const pl = (id, name, waga) => ({ id, name, waga });
+  ok('platformy bez sklepów, powtórek i z kanałami na końcu', L.ulozPlatformy([pl(337, 'Disney Plus', 5), pl(8, 'Netflix', 3), pl(8, 'Netflix', 1), pl(1796, 'Netflix basic with Ads', 0), pl(2, 'Apple TV', 0), pl(201, 'MGM Amazon Channel', 0), pl(77, 'Inna with Ads', 9)]).map(p => p.id), [8, 337, 77, 201]);
   ok('gatunki w zapytaniach do TMDB', [L.gatunkiTmdb('tv', [28, 12, KRYM, 27]), L.gatunkiTmdb('movie', [28, KRYM, REAL]), L.gatunkiTmdb('tv', [27])], [[10759, KRYM], [28, KRYM], []]);
   ok('pusta biblioteka', [L.ziarna(lib([]), 'tv', cat, 12, D), L.ulozPolecenia(lib([]), cat, [], 'tv')], [[], []]);
   return w;

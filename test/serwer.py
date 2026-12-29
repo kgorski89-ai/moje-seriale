@@ -36,12 +36,18 @@ MOV = {
 ZNANE_TV, ZNANE_MOV = list(TV), list(MOV)
 for n in range(120):
     lat = -365 * (n % 32) - 20
-    TV[1000 + n] = (f"Serial próbny {n}", f"Trial Show {n}", [[80], [35], [18, 80], [10765], [16, 10765], [10764]][n % 6], "Ended", [(6, lat, 7)], 45, "Netflix")
+    TV[1000 + n] = (f"Serial próbny {n}", f"Trial Show {n}", [[80], [35], [18, 80], [10765], [16, 10765], [10764]][n % 6], "Ended", [(6, lat, 7)], 45, ["Netflix", "Max", "ABC"][n // 6 % 3])
     MOV[2000 + n] = (f"Film próbny {n}", f"Trial Movie {n}", [[53], [35], [18, 80], [878], [27]][n % 5], lat, 100)
 TV[1500] = ("Piraci", "Black Sails", [18, 10759], "Ended", [(8, (date(2014, 1, 25) - D).days, 7)], 55, "Starz")
 TV[1501] = ("Pose", "Pose", [18], "Ended", [(8, (date(2018, 6, 3) - D).days, 7)], 55, "FX")
 TV[1502] = ("Oz", "Oz", [18, 80], "Ended", [(8, (date(1998, 7, 12) - D).days, 7)], 55, "HBO")  # rok inny niż na liście
 TV[1503] = ("Rome", "Rome", [18], "Ended", [(8, (date(2015, 7, 12) - D).days, 7)], 55, "HBO")  # inny serial o tym samym tytule
+# Platformy: numer i kolejność w Polsce. Numery 2 i 1796 to sklep i drugi wpis Netflixa, których filtr ma nie pokazywać.
+PLATFORMY = [(8, "Netflix", 1), (1899, "Max", 0), (2, "Apple TV", 2), (1796, "Netflix basic with Ads", 3), (201, "MGM Amazon Channel", 4)] + [(600 + n, f"Platforma {n}", 10 + n) for n in range(12)]
+ABO = {"Netflix": 8, "Max": 1899}
+def gdzie_film(i):  # co trzeci film jest na Netflixie, co trzeci tylko za dopłatą, reszty nie ma nigdzie
+    p = lambda n, nazwa: [{"provider_id": n, "provider_name": nazwa, "logo_path": f"/p{n}.jpg"}]
+    return {"PL": [{"flatrate": p(8, "Netflix")}, {"rent": p(2, "Apple TV"), "buy": p(2, "Apple TV")}][i % 3 // 2]} if i % 3 != 1 else {}
 SLOWA = {"2343": lambda i: i % 2, "158718": lambda i: i % 9 == 0}
 TAGI = ["small town", "<b>noir</b>", "small town"]  # powtórka i znaki HTML
 EXT = {"tt0000209": ("movie", 209), "tt0000114": ("tv", 114), "tt0000113": ("tv", 113)}
@@ -68,7 +74,7 @@ def tv(i, lang):
             "first_air_date": eps[0][1]["air_date"] if eps else "", "episode_run_time": [], "networks": [{"name": net}] if net else [], "vote_average": 7.4, "vote_count": 300,
             "seasons": [{"season_number": x["season_number"], "episode_count": len(x["episodes"])} for x in ses],
             "next_episode_to_air": zloz(po[0] if po else None), "last_episode_to_air": zloz(przed[-1] if przed else None),
-            "watch/providers": {"results": {"PL": {"flatrate": [{"provider_id": 8, "provider_name": net, "logo_path": "/p8.jpg"}]}} if net in ("Netflix", "Max") else {}}}
+            "watch/providers": {"results": {"PL": {"flatrate": [{"provider_id": ABO[net], "provider_name": net, "logo_path": "/p8.jpg"}]}} if net in ABO else {}}}
 
 def film(i, lang="pl-PL"):
     t, o, g, k, rt = MOV[i]
@@ -76,7 +82,7 @@ def film(i, lang="pl-PL"):
     return {"id": i, "title": t, "original_title": o, "overview": f"Opis filmu „{t}”.", "genres": [{"id": x} for x in g], "genre_ids": g, "poster_path": f"/m{i}.jpg", "backdrop_path": f"/b{i}.jpg",
             "release_date": r, "runtime": rt, "vote_average": 6.9, "vote_count": 800,
             "release_dates": {"results": [{"iso_3166_1": "PL", "release_dates": [{"type": 3, "release_date": r + "T00:00:00.000Z"}]}] if i in (203, 201) else []},
-            "watch/providers": {"results": {"PL": {"rent": [{"provider_id": 2, "provider_name": "Apple TV", "logo_path": "/p2.jpg"}], "buy": [{"provider_id": 2, "provider_name": "Apple TV", "logo_path": "/p2.jpg"}]}}}}
+            "watch/providers": {"results": gdzie_film(i)}}
 
 def odp(p, q):
     lang = q.get("language", ["en-US"])[0]
@@ -105,6 +111,12 @@ def odp(p, q):
         return 200, o
     if m := re.fullmatch(r"/tv/(\d+)/recommendations", p): return 200, {"results": [tv(i, lang) for i in ZNANE_TV if i != int(m[1]) and (i + int(m[1])) % 2]}
     if m := re.fullmatch(r"/movie/(\d+)/recommendations", p): return 200, {"results": [film(i) for i in ZNANE_MOV if i != int(m[1])]}
+    if m := re.fullmatch(r"/watch/providers/(tv|movie)", p):
+        return 200, {"results": [{"provider_id": n, "provider_name": x, "logo_path": f"/p{n}.jpg", "display_priority": 99, "display_priorities": {"PL": k, "US": 50}} for n, x, k in PLATFORMY] if q.get("watch_region") == ["PL"] else []}
+    if m := re.fullmatch(r"/(tv|movie)/(\d+)/watch/providers", p):
+        i = int(m[2])
+        if i not in (TV if m[1] == "tv" else MOV): return 404, {}
+        return 200, (tv(i, lang) if m[1] == "tv" else film(i))["watch/providers"]
     if p == "/search/multi":
         s = q["query"][0].lower()
         return 200, {"results": [{**tv(i, lang), "media_type": "tv"} for i in ZNANE_TV if s in (TV[i][0] + TV[i][1]).lower()] + [{**film(i), "media_type": "movie"} for i in ZNANE_MOV if s in (MOV[i][0] + MOV[i][1]).lower()] + [{"media_type": "person", "id": 1, "name": s}]}
@@ -126,6 +138,10 @@ def odp(p, q):
         w = [tv(i, lang) if typ == "tv" else film(i) for i in (TV if typ == "tv" else MOV) if i >= 1000]
         w = [x for x in w if od <= x[data] <= do and (not g or set(map(int, g.split("|"))) & set(x["genre_ids"])) and not (bez and int(bez) in x["genre_ids"])
              and (not sl or any(SLOWA[k](x["id"]) for k in sl.split("|") if k in SLOWA))]
+        if (rodzaj := jeden("with_watch_monetization_types")) and jeden("watch_region") == "PL":
+            numery = set(map(int, filter(None, jeden("with_watch_providers", "").split("|"))))
+            pasuje = lambda x: any(not numery or s["provider_id"] in numery for r in rodzaj.split("|") for s in x["watch/providers"]["results"].get("PL", {}).get(r, []))
+            w = [x for x in w if pasuje(x)]
         return 200, {"results": w[(n - 1) * 20:n * 20]}
     if p == "/discover/movie": return 200, {"results": [film(203), film(208)]}
     if p == "/discover/tv": return 200, {"results": [tv(107, lang)]}

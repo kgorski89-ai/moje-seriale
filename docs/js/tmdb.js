@@ -1,7 +1,7 @@
 // Połączenie z bazą TMDB: wyszukiwanie, odcinki, premiery, dostępność.
 import { TMDB, JEZYK, KRAJ } from './config.js';
 import { S, zapiszKatalog, usunZKatalogu, zapisz, wpis } from './store.js';
-import { dzis } from './logic.js';
+import { dzis, DOPLATA, skrotDostepnosci, naPlatformach, ulozPlatformy } from './logic.js';
 
 export class BladTmdb extends Error {
   constructor(kod, tekst) { super(tekst); this.kod = kod; }
@@ -132,6 +132,8 @@ function nieswieze(typ, w) {
   const c = S.cat.get(`${typ}:${w.id}`);
   if (!c) return true;
   const wiek = Date.now() - c.at;
+  // Filtr platform w „Moje” ma być aktualny przede wszystkim dla tego, co dopiero chcę obejrzeć.
+  if (w.status === 'planned' && wiek > 7 * DOBA) return true;
   if (typ === 'tv') {
     const aktywny = ['watching', 'planned'].includes(w.status) && !c.ended;
     return wiek > (aktywny ? 20 * GODZ : 30 * DOBA);
@@ -200,11 +202,45 @@ const bezOpisu = (x, typ) => ({ ...skrot(x, typ), overview: '' });
 export const polecenia = (typ, id) => zapamietane(`${typ}:${id}`, 7,
   async () => (await api(`/${typ}/${id}/recommendations`)).results.map(x => bezOpisu(x, typ)));
 
+// Platformy działające w Polsce.
+export const platformy = () => zapamietane('platformy', 14, async () => {
+  const r = await Promise.all(['tv', 'movie'].map(t => api(`/watch/providers/${t}`, { watch_region: KRAJ })));
+  return ulozPlatformy(r.flatMap(x => x.results).map(x => ({ id: x.provider_id, name: x.provider_name, waga: x.display_priorities?.[KRAJ] ?? x.display_priority ?? 999 })));
+});
+
+function dostepnoscTytulu(typ, id) {
+  const c = S.cat.get(`${typ}:${id}`);
+  if (c && Date.now() - c.at < 7 * DOBA) return skrotDostepnosci(c.prov);
+  return zapamietane(`gdzie:${typ}:${id}`, 7, async () => skrotDostepnosci(dostepnosc({ 'watch/providers': await api(`/${typ}/${id}/watch/providers`) })));
+}
+
+// Które z podanych tytułów są na wybranych platformach. Listy z TMDB tego nie mówią, więc pytamy o każdy tytuł osobno.
+export async function dostepneNa(lista, wybrane, { naBlad = () => {}, trwa = () => true } = {}) {
+  const kolejka = [...lista], jest = [];
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (kolejka.length && trwa()) {
+      const x = kolejka.shift();
+      try { if (naPlatformach(await dostepnoscTytulu(x.typ, x.id), wybrane)) jest.push(`${x.typ}:${x.id}`); }
+      catch (e) { if (e.kod !== 'NIE_MA') naBlad(e); }
+    }
+  }));
+  return jest;
+}
+
+// Osobne pytanie o platformy i osobne o tytuły za dopłatą, bo TMDB nie łączy ich jako „lub”.
+function warunkiPlatform(wybrane) {
+  const numery = wybrane.filter(x => x !== DOPLATA), w = [];
+  if (numery.length) w.push({ watch_region: KRAJ, with_watch_providers: numery.join('|'), with_watch_monetization_types: 'flatrate|free|ads' });
+  if (wybrane.includes(DOPLATA)) w.push({ watch_region: KRAJ, with_watch_monetization_types: 'rent|buy' });
+  return w.length ? w : [{}];
+}
+
 // Popularne i dobrze oceniane tytuły z podanych gatunków lub słów kluczowych, po 60 z każdego okresu.
-export async function odkryj(typ, { gatunki = [], slowa = [], bez = null }, okresy = []) {
+export async function odkryj(typ, { gatunki = [], slowa = [], bez = null, plat = [] }, okresy = []) {
   const data = typ === 'tv' ? 'first_air_date' : 'primary_release_date';
-  const czesci = await Promise.all((okresy.length ? okresy : [{}]).map(o => {
+  const czesci = await Promise.all((okresy.length ? okresy : [{}]).flatMap(o => warunkiPlatform(plat).map(gdzie => {
     const p = {
+      ...gdzie,
       with_genres: gatunki.join('|') || null, with_keywords: slowa.join('|') || null, without_genres: bez,
       'vote_average.gte': 6, 'vote_count.gte': typ === 'tv' ? 50 : 100, sort_by: 'popularity.desc', include_adult: false,
       [`${data}.gte`]: o.od ? `${o.od}-01-01` : null,
@@ -214,7 +250,7 @@ export async function odkryj(typ, { gatunki = [], slowa = [], bez = null }, okre
       // Bez wiadomości i talk-show, które zawsze są wysoko w popularności.
       return strony.flatMap(r => r.results).map(x => bezOpisu(x, typ)).filter(x => !x.genres.some(g => g === 10763 || g === 10767));
     });
-  }));
+  })));
   return czesci.flat();
 }
 

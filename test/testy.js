@@ -14,6 +14,7 @@ export default async function testy() {
   // Czysty stan i import z pliku ZIP
   const plik = async (typ, n, u) => { const dt = new DataTransfer(); dt.items.add(new File([await (await fetch(u)).blob()], n)); const i = q(`[data-p=${typ}]`); i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true })); };
   Object.assign(S.user, { shows: {}, movies: {}, lists: [], hidden: {} }); await zapiszUstawienia({ filtry: undefined });
+  await usunZKatalogu(['rec:platformy']);
   await usunZKatalogu([...S.cat.keys()].filter(k => k.startsWith('rec:tag:'))); // listy tagów z poprzedniego przebiegu
   const V = await import('/js/views.js');
   for (const proba of [1, 2]) {
@@ -186,8 +187,40 @@ export default async function testy() {
   await filtr('lata', '2021'); ok('dwa okresy naraz', zRzedu('tv').every(x => x.year >= 2021) && zRzedu('tv').some(x => x.year < 2025), true);
   await filtr('gat', 35); ok('filtr gatunku', [zRzedu('tv').length > 0, zRzedu('tv').every(x => x.genres.includes(35)), zRzedu('movie').every(x => x.genres.includes(35))], [true, true, true]);
   await filtr('gat', 35); await filtr('gat', 27); ok('horror tylko w filmach', [kafle('tv').length, kafle('movie').length > 0, q('#odkrywaj').textContent.includes('seriale nie mają gatunku: Horror')], [0, true, true]);
-  ok('filtry zapamiętane', S.set.filtry, { gat: [27], lata: ['od2025', '2021'] });
-  await klik('[data-a=wyczysc-filtry]', 1300); ok('wyczyszczone filtry', [S.set.filtry, kafle('tv').length], [{ gat: [], lata: [] }, 30]);
+  ok('filtry zapamiętane', S.set.filtry, { gat: [27], lata: ['od2025', '2021'], plat: [] });
+  await klik('[data-a=wyczysc-filtry]', 1300); ok('wyczyszczone filtry', [S.set.filtry, kafle('tv').length], [{ gat: [], lata: [], plat: [] }, 30]);
+
+  // Filtr platform w „Odkrywaj”
+  const poFiltrze = async (k, v) => { await filtr(k, v); for (let i = 0; i < 80 && V.ui.recTrwa; i++) await cz(100); };
+  const plyty = () => [...document.querySelectorAll('[data-k=plat]')].map(b => b.textContent);
+  ok('platformy do wyboru', [plyty().slice(0, 2), plyty().length, plyty().at(-1), plyty().includes('Apple TV')], [['Max', 'Netflix'], 11, 'Za dopłatą', false]);
+  await klik('[data-a=wszystkie-platformy]'); ok('wszystkie platformy', [plyty().length, plyty().includes('MGM Amazon Channel'), q('[data-a=wszystkie-platformy]')], [16, true, null]);
+  const gdzie = async (typ, id) => L.skrotDostepnosci(Object.entries((await (await fetch(`/mock/3/${typ}/${id}/watch/providers?api_key=test`)).json()).results.PL ?? {}).reduce((o, [k, l]) => ({ ...o, [{ flatrate: 'abo', rent: 'wyp', buy: 'kup' }[k]]: l.map(x => ({ id: x.provider_id })) }), {}));
+  const zgodne = async wybrane => {
+    const l = [...document.querySelectorAll('#odkrywaj [data-rzad] a')].map(a => a.getAttribute('href').split('/').slice(1));
+    return l.length > 0 && (await Promise.all(l.map(async ([t, id]) => L.naPlatformach(await gdzie(t === 'serial' ? 'tv' : 'movie', id), wybrane)))).every(Boolean);
+  };
+  await poFiltrze('plat', 8); ok('tylko Netflix', [await zgodne([8]), kafle('tv').length > 0, kafle('movie').length > 0, kafle('pop-tv').includes('102'), kafle('pop-tv').includes('112'), kafle('zap-film').length], [true, true, true, true, false, 0]);
+  ok('platforma w podsumowaniu', q('.filtry summary b').textContent, 'Netflix');
+  ok('polecenia spoza listy popularnych też są sprawdzane', V.ui.rec.tv.some(x => x.bo && V.ui.naPlat.has(`tv:${x.id}`)), true);
+  await poFiltrze('gat', 35); ok('platforma i gatunek razem', [await zgodne([8]), zRzedu('tv').length > 0, zRzedu('tv').every(x => x.genres.includes(35))], [true, true, true]); await poFiltrze('gat', 35);
+  await poFiltrze('plat', 'doplata'); const zDoplata = kafle('movie').length; ok('Netflix lub za dopłatą', [await zgodne([8, 'doplata']), S.set.filtry.plat], [true, [8, 'doplata']]);
+  await poFiltrze('plat', 8); ok('tylko za dopłatą', [await zgodne(['doplata']), kafle('movie').length > 0, kafle('tv').length, zDoplata > 0], [true, true, 0, true]);
+  await poFiltrze('plat', 605); ok('platforma bez tytułów', [document.querySelectorAll('#odkrywaj [data-rzad=tv] a').length, S.set.filtry.plat], [0, ['doplata', 605]]);
+  const prawdziwyFetch = window.fetch; window.fetch = () => Promise.reject(new TypeError('offline')); await usunZKatalogu([...S.cat.keys()].filter(k => /^rec:(gdzie|odkryj)/.test(k)));
+  await poFiltrze('plat', 606); ok('brak internetu to nie „nic nie pasuje”', q('#odkrywaj').textContent.includes('Brak połączenia z internetem.'), true); window.fetch = prawdziwyFetch;
+  await klik('[data-a=wyczysc-filtry]', 1300); ok('po wyczyszczeniu wraca wszystko', [S.set.filtry.plat, kafle('tv').length], [[], 30]);
+
+  // Filtr platform w „Moje”
+  V.ui.moje.plat = []; await idz('#/moje'); await klik('[data-a=zakladka][data-k=tv]'); await klik('[data-a=grupa][data-k=wszystkie]');
+  const moje = () => [...document.querySelectorAll('#lista-moje a')].map(a => Number(a.getAttribute('href').split('/').pop())).sort(), wszystkieMoje = moje();
+  const poId = (z, f) => Object.values(z).filter(f).map(x => x.id).sort(), jestNa = (typ, x, wyb) => L.naPlatformach(L.skrotDostepnosci(S.cat.get(`${typ}:${x.id}`)?.prov), wyb);
+  await klik('[data-a=platforma][data-v="8"]'); ok('moje seriale na Netflixie', [moje(), moje().length > 0 && moje().length < wszystkieMoje.length, Number(q('[data-a=grupa][data-k=wszystkie] b').textContent)], [poId(S.user.shows, x => x.status && jestNa('tv', x, [8])), true, moje().length]);
+  await klik('[data-a=zakladka][data-k=movie]'); await klik('[data-a=platforma][data-v="8"]'); await klik('[data-a=platforma][data-v=doplata]');
+  ok('moje filmy za dopłatą', [moje(), moje().length > 0], [poId(S.user.movies, x => x.status === 'watched' && jestNa('movie', x, ['doplata'])), true]);
+  await klik('[data-a=platforma][data-v=doplata]'); await klik('[data-a=platforma][data-v="605"]'); ok('nic na platformie', q('#lista-moje').textContent.includes('nic nie jest teraz dostępne'), true);
+  await klik('[data-a=wyczysc-platformy]'); await klik('[data-a=zakladka][data-k=tv]'); ok('wyczyszczone platformy', moje(), wszystkieMoje);
+  await idz('#/odkrywaj', 600);
   const pole = q('#q'); pole.value = 'kuchnia'; pole.dispatchEvent(new Event('input', { bubbles: true })); await cz(700);
   ok('wyszukiwanie', [...document.querySelectorAll('#odkrywaj strong')].map(x => x.textContent), ['Kuchnia pod chmurką']);
   await klik('#odkrywaj [data-a=obserwuj]', 400); ok('obserwuj z wyszukiwania', [S.user.shows[109].status, S.user.shows[109].title], ['planned', 'Kuchnia pod chmurką']);

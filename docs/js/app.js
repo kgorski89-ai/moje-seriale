@@ -3,9 +3,11 @@ import {
 } from './store.js';
 import {
   pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, wiecejOTytule, zTagiem, sprawdzKlucz, odkryj, poTytulach,
+  platformy, dostepneNa,
 } from './tmdb.js';
 import {
   odcinki, wyemitowany, obejrzany, postep, kod, ile, ziarna, ulozPolecenia, dzis, gustZOgladania, gatunkiTmdb, ukryteTytuly, OKRESY,
+  pasuje, DOPLATA,
 } from './logic.js';
 import { SEKCJE } from './sekcje.js';
 import { importuj, importujImdb, naListe, pozycjeTekst, nowyIdListy, usunPusty } from './importer.js';
@@ -60,6 +62,7 @@ async function przejscie() {
   if (a === 'serial' || a === 'film') wczytajSzczegoly(a === 'serial' ? 'tv' : 'movie', b);
   if (a === 'tag') wczytajTag(b, ...reszta);
   if (a === 'odkrywaj') wczytajOdkrywaj();
+  if (a === 'odkrywaj' || a === 'moje') wczytajPlatformy();
 }
 
 // Adres: #/tag/<typ i numer tytułu, z którego przychodzimy>/<numer tagu>/<nazwa>
@@ -105,6 +108,19 @@ function uzupelnijUkryte() {
   zapisz({ zmianaUzytkownika: false });
 }
 
+// Lista platform do filtrów. Bez internetu zostaje ta zapamiętana.
+async function wczytajPlatformy() {
+  if (!S.set.tmdbKey) return;
+  const bylo = S.cat.get('rec:platformy');
+  try { await platformy(); } catch { return; }
+  if (S.cat.get('rec:platformy') === bylo) return;
+  const el = $('#platformy-moje'); if (el) wstaw(el, W.panelPlatform());
+  odswiezOdkrywaj();
+}
+
+// O platformy pytamy osobno dla każdego tytułu, więc sprawdzamy tylko początek każdej listy, czyli tytuły najlepiej dopasowane.
+const NAJWYZEJ_SPRAWDZEN = 100;
+
 async function wczytajPolecenia() {
   const f = W.filtry(), stan = JSON.stringify([dzis(), S.user.updatedAt, f]);
   if (recDla === stan || recWTrakcie === stan) return;
@@ -116,9 +132,15 @@ async function wczytajPolecenia() {
   const ulubione = Object.keys(gust).map(Number).filter(g => gust[g] > 0).sort((a, b) => gust[b] - gust[a]);
   // Anime i animacje pomijamy, jeśli prawie ich nie oglądam i o nie nie proszę.
   const bez = (gust[16] ?? 0) < 0.1 && !f.gat.includes(16) ? 16 : null;
-  const zrodla = {}, nowe = {};
+  const zrodla = {}, nowe = {}, naPlat = new Set(ui.naPlat);
+  const dopiszDostepne = l => { if (f.plat.length) for (const x of l) naPlat.add(`${x.typ}:${x.id}`); };
+  const sprawdzPlatformy = async l => {
+    if (!f.plat.length) return;
+    const doSprawdzenia = l.filter(x => pasuje(x, f) && !naPlat.has(`${x.typ}:${x.id}`)).slice(0, NAJWYZEJ_SPRAWDZEN);
+    for (const k of await dostepneNa(doSprawdzenia, f.plat, { naBlad: e => { blad = e; }, trwa: () => recWTrakcie === stan })) naPlat.add(k);
+  };
   const uloz = (typ, inne) => ulozPolecenia(S.user, S.cat, zrodla[typ].pary, typ, 300, dzis(), { inne, podobneDoUkrytych: zrodla[typ].zle });
-  const pokaz = () => { if (recWTrakcie !== stan) return false; ui.rec = { ...ui.rec, ...nowe }; odswiezOdkrywaj(); return true; };
+  const pokaz = () => { if (recWTrakcie !== stan) return false; ui.rec = { ...ui.rec, ...nowe }; ui.naPlat = naPlat; odswiezOdkrywaj(); return true; };
   ui.recTrwa = true; ui.blad = null;
 
   await Promise.all(['tv', 'movie'].map(async typ => {
@@ -126,30 +148,41 @@ async function wczytajPolecenia() {
     const [pary, zle, inne] = await Promise.all([
       Promise.all(ziarna(S.user, typ, S.cat).map(async ziarno => ({ ziarno, items: await lubNic(polecenia(typ, ziarno.w.id)) }))),
       Promise.all(ukryteTytuly(S.user).filter(x => x.typ === typ).slice(0, 12).map(x => lubNic(polecenia(typ, x.id)))),
-      gatunki.length || (okresy.length && !f.gat.length) ? lubNic(odkryj(typ, { gatunki, bez }, okresy)) : [],
+      gatunki.length || (okresy.length + f.plat.length && !f.gat.length) ? lubNic(odkryj(typ, { gatunki, bez, plat: f.plat }, okresy)) : [],
     ]);
     zrodla[typ] = { pary, zle };
     nowe[typ] = uloz(typ, inne);
+    dopiszDostepne(inne);
+    await sprawdzPlatformy(nowe[typ]);
   }));
   if (!pokaz()) return;
 
   for (const s of SEKCJE) {
     const [a, b] = await Promise.all([
-      s.slowa ? lubNic(odkryj('tv', { gatunki: s.gatunki, slowa: s.slowa, bez }, okresy)) : [],
+      s.slowa ? lubNic(odkryj('tv', { gatunki: s.gatunki, slowa: s.slowa, bez, plat: f.plat }, okresy)) : [],
       s.tytuly ? lubNic(poTytulach(s.k, s.tytuly)) : [],
     ]);
     const ids = new Set([...a, ...b].map(x => x.id));
     nowe[s.k] = uloz('tv', [...a, ...b]).filter(x => ids.has(x.id));
+    dopiszDostepne(a);
+    await sprawdzPlatformy(nowe[s.k]);
+    if (!pokaz()) return;
+  }
+  if (f.plat.length) {
+    const pop = ui.pop ?? await popularne().catch(() => null);
+    await sprawdzPlatformy([...(pop?.seriale ?? []), ...(pop?.filmy ?? [])]);
     if (!pokaz()) return;
   }
   ui.recTrwa = false; recWTrakcie = null;
   // Po błędzie sieci spróbujemy jeszcze raz przy następnym wejściu.
   recDla = blad ? null : stan;
-  if (blad && !ui.rec.tv.length && !ui.rec.movie.length) ui.blad = blad.message;
+  if (blad && (f.plat.length || (!ui.rec.tv.length && !ui.rec.movie.length))) ui.blad = blad.message;
   odswiezOdkrywaj();
 }
 
 function ustawFiltry(f) {
+  if (String(f.plat) !== String(W.filtry().plat)) ui.naPlat = new Set();
+  recDla = recWTrakcie = null; // przerywa szukanie dla poprzednich filtrów
   zapiszUstawienia({ filtry: f });
   ui.ileRec = {}; ui.recTrwa = true;
   document.querySelectorAll('[data-rzad]').forEach(r => { r.scrollLeft = 0; });
@@ -316,12 +349,20 @@ const akcje = {
   },
   wiecej({ k, n }) { ui.ileRec[k] = Number(n); rysuj(); },
   filtr({ k, v }) {
-    const f = structuredClone(W.filtry()), w = k === 'gat' ? Number(v) : v;
+    const f = structuredClone(W.filtry()), w = k === 'lata' || v === DOPLATA ? v : Number(v);
     f[k] = f[k].includes(w) ? f[k].filter(x => x !== w) : [...f[k], w];
     ustawFiltry(f);
   },
-  'wyczysc-filtry'() { ustawFiltry({ gat: [], lata: [] }); },
+  'wyczysc-filtry'() { ustawFiltry({ gat: [], lata: [], plat: [] }); },
   'zamknij-filtry'() { ui.panelFiltrow = false; odswiezOdkrywaj(); scrollTo(0, 0); },
+
+  'wszystkie-platformy'() { ui.wszystkiePlatformy = true; rysuj(); },
+  platforma({ v }) {
+    const m = ui.moje, w = v === DOPLATA ? v : Number(v);
+    m.plat = m.plat.includes(w) ? m.plat.filter(x => x !== w) : [...m.plat, w];
+    rysuj();
+  },
+  'wyczysc-platformy'() { ui.moje.plat = []; rysuj(); },
 
   zakladka({ k }) { ui.moje.zakladka = k; ui.moje.szuk = ''; rysuj(); },
   grupa({ k }) { ui.moje[ui.moje.zakladka === 'tv' ? 'grupaTv' : 'grupaFilm'] = k; rysuj(); },

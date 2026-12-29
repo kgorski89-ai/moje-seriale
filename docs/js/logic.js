@@ -162,6 +162,26 @@ export const gatunkiTmdb = (typ, lista) => [...new Set(lista
 // Wybrane gatunki i okresy łączą się jako „lub”; oba filtry muszą pasować.
 export const pasuje = (x, f) => (!f.gat.length || gatunkiWspolne(x).some(g => f.gat.includes(g))) && (!f.lata.length || f.lata.includes(okres(x.year)));
 
+// Dostępność w skrócie: numery platform z abonamentem lub za darmo oraz „doplata”,
+// jeśli tytuł można wypożyczyć albo kupić w dowolnym serwisie.
+export const DOPLATA = 'doplata';
+export const skrotDostepnosci = p => [...new Set([...(p?.abo ?? []).map(x => x.id), ...(p?.wyp?.length || p?.kup?.length ? [DOPLATA] : [])])];
+export const naPlatformach = (skrot, wybrane) => !wybrane.length || skrot.some(x => wybrane.includes(x));
+
+// Platformy do filtra, od najważniejszej. Same sklepy (Apple TV, Google Play, Amazon Video, Microsoft, YouTube) obejmuje „Za dopłatą”.
+// Pomijamy też drugi wpis tej samej platformy z reklamami, a kanały dokupowane w innej platformie dajemy na koniec.
+const SKLEPY = [2, 3, 10, 68, 192];
+export function ulozPlatformy(lista) {
+  const l = new Map();
+  for (const p of lista) if (!SKLEPY.includes(p.id) && !(l.get(p.id)?.waga <= p.waga)) l.set(p.id, p);
+  const nazwy = new Set([...l.values()].map(p => p.name));
+  const zReklamami = n => { const bez = n.replace(/ (basic |standard )?with ads$/i, ''); return bez !== n && nazwy.has(bez); };
+  const kanal = p => / channel$/i.test(p.name);
+  return [...l.values()].filter(p => !zReklamami(p.name))
+    .sort((a, b) => kanal(a) - kanal(b) || a.waga - b.waga || a.name.localeCompare(b.name, 'pl'))
+    .map(({ id, name }) => ({ id, name }));
+}
+
 const wszystkieTytuly = user => [...Object.values(user.shows).map(w => ['tv', w]), ...Object.values(user.movies).map(w => ['movie', w])];
 const doJedynki = g => { const max = Math.max(...Object.values(g).map(Math.abs), 1e-9); for (const k in g) g[k] /= max; return g; };
 
