@@ -182,7 +182,7 @@ export function ulozPlatformy(lista) {
     .map(({ id, name }) => ({ id, name }));
 }
 
-const wszystkieTytuly = user => [...Object.values(user.shows).map(w => ['tv', w]), ...Object.values(user.movies).map(w => ['movie', w])];
+export const wszystkieTytuly = user => [...Object.values(user.shows).map(w => ['tv', w]), ...Object.values(user.movies).map(w => ['movie', w])];
 const doJedynki = g => { const max = Math.max(...Object.values(g).map(Math.abs), 1e-9); for (const k in g) g[k] /= max; return g; };
 
 function godziny(typ, w, c) {
@@ -242,11 +242,9 @@ export function karaZaWiek(user, typ, cat, d = dzis()) {
   return rok => (rok ? Math.min(1, Math.max(0, (granica - rok) / 10)) : 0);
 }
 
-// Tytuły, do których szukamy podobnych: te, które wciągnęły, chętniej z ostatnich lat.
-// Zestaw zmienia się codziennie. Pomijamy tylko te, przy których wprost jest „Nie podoba mi się”.
-export function ziarna(user, typ, cat, ileMax = 20, d = dzis()) {
+// Tytuły, które wciągnęły, od najważniejszego, chętniej z ostatnich lat. Pomijamy tylko te, przy których wprost jest „Nie podoba mi się”.
+export function wciagajace(user, typ, cat, d = dzis()) {
   const teraz = new Date(`${d}T12:00:00`).getTime() / 1000;
-  const los = id => { let h = 7; for (const z of `${d}${id}`) h = (h * 31 + z.charCodeAt(0)) >>> 0; return h / 2 ** 32; };
   return Object.values(typ === 'tv' ? user.shows : user.movies)
     .filter(w => w.rating !== 1)
     .map(w => {
@@ -254,11 +252,19 @@ export function ziarna(user, typ, cat, ileMax = 20, d = dzis()) {
       return { w, typ, waga: wciagniecie(typ, w, cat.get(`${typ}:${w.id}`), d) * (0.6 + 0.4 * 0.7 ** lata) };
     })
     .filter(z => z.waga > 0)
-    .sort((a, b) => b.waga - a.waga)
-    .slice(0, ileMax * 4)
+    .sort((a, b) => b.waga - a.waga);
+}
+
+// Tytuły, do których szukamy podobnych. Zestaw zmienia się codziennie.
+export function ziarna(user, typ, cat, ileMax = 20, d = dzis()) {
+  const los = id => { let h = 7; for (const z of `${d}${id}`) h = (h * 31 + z.charCodeAt(0)) >>> 0; return h / 2 ** 32; };
+  return wciagajace(user, typ, cat, d).slice(0, ileMax * 4)
     .map(z => ({ ...z, k: z.waga * (0.6 + 0.8 * los(z.w.id)) }))
     .sort((a, b) => b.k - a.k).slice(0, ileMax);
 }
+
+// Poniżej tych progów tytuł spoza podobnych nie trafia do poleceń.
+export const PROGI = { ocena: 6, glosy: { tv: 50, movie: 100 } };
 
 // pary: [{ ziarno, items }] – podobne do oglądanych; inne: tytuły spoza podobnych;
 // podobneDoUkrytych: listy tytułów podobnych do tych z „Nie polecaj”.

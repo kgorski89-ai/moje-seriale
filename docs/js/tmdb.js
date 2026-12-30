@@ -1,13 +1,22 @@
 // Połączenie z bazą TMDB: wyszukiwanie, odcinki, premiery, dostępność.
 import { TMDB, JEZYK, KRAJ } from './config.js';
 import { S, zapiszKatalog, usunZKatalogu, zapisz, wpis } from './store.js';
-import { dzis, DOPLATA, skrotDostepnosci, naPlatformach, ulozPlatformy } from './logic.js';
+import { dzis, DOPLATA, skrotDostepnosci, naPlatformach, ulozPlatformy, PROGI } from './logic.js';
 
 export class BladTmdb extends Error {
   constructor(kod, tekst) { super(tekst); this.kod = kod; }
 }
 
 const czekaj = ms => new Promise(r => setTimeout(r, ms));
+
+// Wiele pytań, ale najwyżej 8 naraz. Wyniki w kolejności listy; po przerwaniu brakuje tych, których nie zaczęto.
+export async function poOsiem(lista, pytaj, trwa = () => true) {
+  const kolejka = [...lista.entries()], wyniki = [];
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (kolejka.length && trwa()) { const [i, x] = kolejka.shift(); wyniki[i] = await pytaj(x); }
+  }));
+  return wyniki.filter(x => x !== undefined);
+}
 
 export async function api(sciezka, parametry = {}, klucz = S.set.tmdbKey) {
   if (!klucz) throw new BladTmdb('BRAK_KLUCZA', 'Brakuje klucza TMDB.');
@@ -216,15 +225,10 @@ function dostepnoscTytulu(typ, id) {
 
 // Które z podanych tytułów są na wybranych platformach. Listy z TMDB tego nie mówią, więc pytamy o każdy tytuł osobno.
 export async function dostepneNa(lista, wybrane, { naBlad = () => {}, trwa = () => true } = {}) {
-  const kolejka = [...lista], jest = [];
-  await Promise.all(Array.from({ length: 8 }, async () => {
-    while (kolejka.length && trwa()) {
-      const x = kolejka.shift();
-      try { if (naPlatformach(await dostepnoscTytulu(x.typ, x.id), wybrane)) jest.push(`${x.typ}:${x.id}`); }
-      catch (e) { if (e.kod !== 'NIE_MA') naBlad(e); }
-    }
-  }));
-  return jest;
+  return poOsiem(lista, async x => {
+    try { if (naPlatformach(await dostepnoscTytulu(x.typ, x.id), wybrane)) return `${x.typ}:${x.id}`; }
+    catch (e) { if (e.kod !== 'NIE_MA') naBlad(e); }
+  }, trwa);
 }
 
 // Osobne pytanie o platformy i osobne o tytuły za dopłatą, bo TMDB nie łączy ich jako „lub”.
@@ -242,7 +246,7 @@ export async function odkryj(typ, { gatunki = [], slowa = [], bez = null, plat =
     const p = {
       ...gdzie,
       with_genres: gatunki.join('|') || null, with_keywords: slowa.join('|') || null, without_genres: bez,
-      'vote_average.gte': 6, 'vote_count.gte': typ === 'tv' ? 50 : 100, sort_by: 'popularity.desc', include_adult: false,
+      'vote_average.gte': PROGI.ocena, 'vote_count.gte': PROGI.glosy[typ], sort_by: 'popularity.desc', include_adult: false,
       [`${data}.gte`]: o.od ? `${o.od}-01-01` : null,
     };
     return zapamietane(`odkryj:${typ}:${JSON.stringify([p, o.k])}`, 3, async () => {
@@ -308,19 +312,20 @@ export async function opisyOdcinkow(id, sezon) {
   return opisy.get(k);
 }
 
+// Seriale mają tagi w results, filmy w keywords. Ten sam tag bywa w bazie pod dwoma numerami, łączymy je znakiem | („lub”).
+function polaczTagi(k) {
+  const tagi = new Map();
+  for (const x of k?.results ?? k?.keywords ?? []) tagi.set(x.name, [...(tagi.get(x.name) ?? []), x.id]);
+  return [...tagi].map(([nazwa, numery]) => ({ nazwa, id: numery.join('|') }));
+}
+
 // Dodatki po dotknięciu „Więcej”. Angielski opis bywa dłuższy od polskiego, a tagi TMDB ma tylko po angielsku.
 const dodatki = new Map();
 export async function wiecejOTytule(typ, id) {
   const k = `${typ}:${id}`;
   if (!dodatki.has(k)) {
     const d = await api(`/${typ}/${id}`, { language: 'en-US', append_to_response: 'keywords,external_ids' });
-    // Seriale mają tagi w results, filmy w keywords. Ten sam tag bywa w bazie pod dwoma numerami, łączymy je znakiem | („lub”).
-    const tagi = new Map();
-    for (const x of d.keywords?.results ?? d.keywords?.keywords ?? []) tagi.set(x.name, [...(tagi.get(x.name) ?? []), x.id]);
-    dodatki.set(k, {
-      opis: d.overview ?? '', imdb: d.external_ids?.imdb_id || null,
-      tagi: [...tagi].map(([nazwa, numery]) => ({ nazwa, id: numery.join('|') })),
-    });
+    dodatki.set(k, { opis: d.overview ?? '', imdb: d.external_ids?.imdb_id || null, tagi: polaczTagi(d.keywords) });
   }
   return dodatki.get(k);
 }
