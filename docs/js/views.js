@@ -151,7 +151,7 @@ const kafel = (x, { plus = true, ukryj = false } = {}) => {
   const w = wpis(x.typ, x.id);
   return html`<li class="kafel">
     <a href="#/${x.typ === 'tv' ? 'serial' : 'film'}/${x.id}">${okladka(x.typ, x)}<strong>${x.title}</strong>
-      <small>${x.bo ? [x.year, `podobne do: ${x.bo}`].filter(Boolean).join(', ') : x.zapowiedz ? data(x.release) : [x.year, x.typ === 'movie' ? 'film' : 'serial'].filter(Boolean).join(', ')}</small></a>
+      <small>${x.bo || x.tag ? [x.year, x.bo ? `podobne do: ${x.bo}` : `tag: ${x.tag}`].filter(Boolean).join(', ') : x.zapowiedz ? data(x.release) : [x.year, x.typ === 'movie' ? 'film' : 'serial'].filter(Boolean).join(', ')}</small></a>
     ${plus && html`<button class="rog ${w?.status ? 'jest' : ''}" data-a="obserwuj" data-typ="${x.typ}" data-id="${x.id}"
       aria-label="${w?.status ? `${x.title}: jest w bibliotece` : `Obserwuj ${x.title}`}">${ik(w?.status ? 'ptaszek' : 'plus')}</button>`}
     ${ukryj && html`<button class="ukryj" data-a="ukryj" data-typ="${x.typ}" data-id="${x.id}" aria-label="Nie polecaj: ${x.title}">Nie polecaj</button>`}
@@ -362,7 +362,8 @@ function opisTytulu(typ, id, c) {
       ${d.opis?.length > (c.overview ?? '').length && html`<h3>Dłuższy opis po angielsku</h3><p lang="en">${d.opis}</p>`}
       ${d.tagi?.length > 0 && html`<h3>Tagi</h3><ul class="tagi" lang="en">${d.tagi.map(t =>
         html`<li><a href="#/tag/${typ}/${id}/${t.id}/${encodeURIComponent(t.nazwa)}">${t.nazwa}</a></li>`)}</ul>`}
-      <div class="akcje">${strona(`https://www.themoviedb.org/${typ}/${id}?language=pl-PL`, 'Strona w TMDB')}${d.imdb && strona(`https://www.imdb.com/title/${d.imdb}/`, 'Strona w IMDb')}</div></div>`}`;
+      <div class="akcje">${strona(`https://www.themoviedb.org/${typ}/${id}?language=pl-PL`, 'Strona w TMDB')}${d.imdb && strona(`https://www.imdb.com/title/${d.imdb}/`, 'Strona w IMDb')}
+        ${strona(`https://www.filmweb.pl/search#/?query=${encodeURIComponent(c.title)}`, 'Szukaj w Filmwebie')}</div></div>`}`;
 }
 
 const stopkaTytulu = (typ, id, w) => html`<section><h2>Moje</h2>${ocenianie(typ, id, w)}

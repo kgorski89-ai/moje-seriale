@@ -1,6 +1,6 @@
 // Zasady poleceń: liczy się oglądanie, oceny tylko trochę, a ich brak wcale.
 export default async function testy() {
-  const L = await import('/js/logic.js');
+  const L = await import('/js/logic.js'), T = await import('/js/tagi.js');
   const w = [], ok = (n, a, b = true) => w.push(`${JSON.stringify(a) === JSON.stringify(b) ? 'OK  ' : 'BŁĄD'} ${n}${JSON.stringify(a) === JSON.stringify(b) ? '' : ` jest ${JSON.stringify(a)}, miało być ${JSON.stringify(b)}`}`);
   const D = '2026-12-28', sek = d => new Date(`${d}T12:00:00`).getTime() / 1000;
   const cat = new Map();
@@ -32,7 +32,7 @@ export default async function testy() {
   ok('brak ocen = pusty gust z ocen', L.gustZOcen(u), {});
   ok('gatunki seriali i filmów są wspólne', L.dopasowanie({ genres: [10765] }, { 878: 1, 14: 1 }), 1);
 
-  ok('80 ze 100 punktów za oglądanie', [Math.round((L.WAGI.podobienstwo + L.WAGI.gatunki) * 100), Math.round(Object.values(L.WAGI).reduce((a, b) => a + b) * 100)], [80, 100]);
+  ok('80 ze 100 punktów za oglądanie', [Math.round((L.WAGI.podobienstwo + L.WAGI.tagi + L.WAGI.gatunki) * 100), Math.round(Object.values(L.WAGI).reduce((a, b) => a + b) * 100)], [80, 100]);
   const kand = (id, genres, vote = 7) => ({ typ: 'tv', id, title: `K${id}`, genres, vote, votes: 500 });
   const pary = x => L.ziarna(x, 'tv', cat, 12, D).map(ziarno => ({ ziarno, items: ziarno.w.id === 1 ? [kand(101, [KRYM]), kand(102, [REAL]), kand(103, [KRYM])] : [kand(104, [KOM]), kand(102, [REAL])] }));
   const lista = x => L.ulozPolecenia(x, cat, pary(x), 'tv', 18, D);
@@ -58,6 +58,21 @@ export default async function testy() {
   const dwa = [{ ziarno: { w: caly, waga: 1 }, items: [kand(101, [KRYM]), kand(103, [KRYM])] }];
   ok('podobne do odrzuconych spadają', L.ulozPolecenia(u, cat, dwa, 'tv', 18, D, { podobneDoUkrytych: [[kand(101, [KRYM])], [kand(101, [KRYM])]] }).map(x => x.id), [103, 101]);
   ok('ukryte nie wracają także spoza podobnych', L.ulozPolecenia(z2({ 'tv:101': 1 }), cat, [], 'tv', 18, D, { inne: [kand(101, [KRYM]), kand(103, [KRYM])] }).map(x => x.id), [103]);
+
+  // Tagi
+  const doTagow = T.tytulyDoTagow(z2({ 'tv:900': { at: 1, genres: [KRYM] } }), cat, D), wagaTagow = id => doTagow.find(x => x.id === id)?.waga;
+  ok('tagi: wciągające na plus, urwane i „Nie polecaj” na minus', [wagaTagow(1) > wagaTagow(3), wagaTagow(3) > 0, wagaTagow(2), wagaTagow(900), wagaTagow(10) > 0], [true, true, -0.25, -0.5, true]);
+  const tag = (nazwa, id) => ({ nazwa, id: String(id) }), opis = (waga, ...tagi) => ({ waga, tagi });
+  const czeste = T.czesteTagi([opis(1, tag('magic', 5), tag('murder', 1), tag('raz', 9), tag('duringcreditsstinger', 7)), opis(1, tag('magic', '3|5'), tag('murder', 1), tag('duringcreditsstinger', 7)),
+    opis(0.5, tag('murder', 1), tag('zombie', 8)), opis(0.5, tag('zombie', 8)), opis(-0.5, tag('zombie', 8)), opis(-0.5, tag('zombie', 8))]);
+  ok('tagi: co najmniej dwa lubiane tytuły, wspólne numery, bez pustych i nielubianych', czeste, [{ nazwa: 'murder', waga: 2.5, id: '1' }, { nazwa: 'magic', waga: 2, id: '3|5' }]);
+  ok('tagi: rzadszy mówi więcej, bez liczby pomijamy', T.gustZTagow([{ ...czeste[0], ile: 9000 }, { ...czeste[1], ile: 1200 }, { nazwa: 'x', waga: 9, id: '4', ile: 0 }]).map(t => t.nazwa), ['magic', 'murder']);
+  const lista1 = [{ nazwa: 'magic', waga: 2, items: [kand(103, [KRYM]), kand(105, [KRYM]), kand(106, [KRYM], 5), kand(107, [16]), kand(108, [10767])] }, { nazwa: 'murder', waga: 1, items: [kand(105, [KRYM]), { ...kand(109, [KRYM]), votes: 3 }] }];
+  const traf = T.trafieniaTagow(lista1, 16);
+  ok('tagi: suma i najważniejszy, bez słabych, animacji i talk-show', [...traf].map(([id, t]) => [id, t.suma, t.tag]), [[103, 2, 'magic'], [105, 3, 'magic']]);
+  const zTagami = L.ulozPolecenia(u, cat, dwa, 'tv', 18, D, { inne: [...traf.values()].map(t => t.x), tagi: traf });
+  ok('wspólny tag podnosi tytuł i jest powodem', zTagami.map(x => [x.id, x.bo, x.tag]), [[103, 'Cały kryminał', 'magic'], [101, 'Cały kryminał', ''], [105, '', 'magic']]);
+  ok('bez tagów liczy się jak dawniej', Math.round(1000 * (L.ulozPolecenia(u, cat, dwa, 'tv', 18, D)[0].pkt - L.WAGI.gatunki - L.WAGI.widzowie / 2)), 550);
 
   // Wiek i filtry
   const duzo = lib(Array.from({ length: 20 }, (_, i) => ({ ...caly, id: 1, year: 2005 + i })).map((x, i) => { cat.set(`tv:${300 + i}`, cat.get('tv:1')); return { ...x, id: 300 + i }; }));

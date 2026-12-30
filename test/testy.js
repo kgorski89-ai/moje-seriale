@@ -72,9 +72,10 @@ export default async function testy() {
     linki: [...document.querySelectorAll('.wiecej .akcje a')].map(a => a.href),
   });
   const guzikWiecej = '[data-a=wiecej-o-tytule]', stronaTmdb = x => `https://www.themoviedb.org/${x}?language=pl-PL`;
+  const filmweb = (typ, id) => `https://www.filmweb.pl/search#/?query=${encodeURIComponent(S.cat.get(`${typ}:${id}`).title)}`;
   await idz('#/serial/102'); ok('więcej: najpierw zwinięte', Boolean(q('.wiecej')), false);
   await klik(guzikWiecej, 300);
-  ok('więcej o serialu', wiecej(), { opis: 'Longer', tagi: ['small town', '<b>noir</b>'], linki: [stronaTmdb('tv/102'), 'https://www.imdb.com/title/tt0000102/'] });
+  ok('więcej o serialu', wiecej(), { opis: 'Longer', tagi: ['small town', '<b>noir</b>'], linki: [stronaTmdb('tv/102'), 'https://www.imdb.com/title/tt0000102/', filmweb('tv', 102)] });
 
   // Tag otwiera ekran z innymi serialami i filmami
   const naTagu = () => [q('h1').textContent, q('.zakladki [aria-pressed=true]')?.textContent, [...document.querySelectorAll('.siatka a')].map(a => a.getAttribute('href'))];
@@ -89,12 +90,12 @@ export default async function testy() {
   await idz('#/serial/102');
   await klik(guzikWiecej); ok('więcej: zwinięte ponownie', [Boolean(q('.wiecej')), q(guzikWiecej).textContent], [false, 'Więcej']);
   await idz('#/serial/101'); await klik(guzikWiecej, 300);
-  ok('więcej: krótszy opis i brak IMDb pominięte', [wiecej().opis, wiecej().linki], [null, [stronaTmdb('tv/101')]]);
+  ok('więcej: krótszy opis i brak IMDb pominięte', [wiecej().opis, wiecej().linki], [null, [stronaTmdb('tv/101'), filmweb('tv', 101)]]);
   await idz('#/film/207'); await klik(guzikWiecej, 300);
-  ok('więcej o filmie', wiecej(), { opis: null, tagi: ['heist'], linki: [stronaTmdb('movie/207'), 'https://www.imdb.com/title/tt0000207/'] });
+  ok('więcej o filmie', wiecej(), { opis: null, tagi: ['heist'], linki: [stronaTmdb('movie/207'), 'https://www.imdb.com/title/tt0000207/', filmweb('movie', 207)] });
   const fetchPrawdziwy = window.fetch; window.fetch = async () => { throw new TypeError(); };
   await idz('#/film/201'); await klik(guzikWiecej, 300);
-  ok('więcej bez internetu', [q('.wiecej .cicho')?.textContent, wiecej().linki], ['Brak połączenia z internetem.', [stronaTmdb('movie/201')]]);
+  ok('więcej bez internetu', [q('.wiecej .cicho')?.textContent, wiecej().linki], ['Brak połączenia z internetem.', [stronaTmdb('movie/201'), filmweb('movie', 201)]]);
   await idz('#/tag/tv/101/9/heist', 400); ok('tag bez internetu', q('.pusto p')?.textContent, 'Brak połączenia z internetem.');
   window.fetch = fetchPrawdziwy; await klik('[data-a=ponow]', 500); ok('tag: ponowna próba', q('#ekran > .cicho')?.textContent, 'Nie ma innych seriali z tym tagiem.');
   await idz('#/film/207');
@@ -165,6 +166,10 @@ export default async function testy() {
   await idz('#/odkrywaj', 1200); for (let i = 0; i < 50 && V.ui.recTrwa; i++) await cz(100); // stałe sekcje wczytują się na końcu
   const rec = V.ui.rec.tv.map(x => x.id); ok('polecenia bez moich tytułów', rec.filter(i => S.user.shows[i]?.status), []);
   ok('są polecenia', rec.length > 0, true);
+  ok('polecenia znają moje tagi', [V.ui.rec.tv.find(x => x.id === 114)?.tag, V.ui.rec.movie.find(x => x.id === 208)?.tag], ['small town', 'small town']);
+  const naj = V.ui.rec.tv[0], { bo, tag } = naj, ponownie = async zmiana => { Object.assign(naj, zmiana); await idz('#/'); await idz('#/odkrywaj', 300); };
+  await ponownie({ bo: '', tag: 'small <b>town</b>' }); ok('powód: tag, gdy nie ma podobnych', q('[data-rzad=tv] small').textContent, `${naj.year}, tag: small <b>town</b>`);
+  await ponownie({ bo, tag });
   const kafle = k => [...document.querySelectorAll(`[data-rzad="${k}"] a`)].map(a => a.getAttribute('href').split('/').pop());
   ok('stałe sekcje', ['fantasy', 'lgbt', 'nagosc'].map(k => kafle(k).length > 0), [true, true, true]);
   ok('sekcja z listy tytułów', [kafle('nagosc').sort(), kafle('lgbt').includes('1501')], [['1500', '1502'], true]);

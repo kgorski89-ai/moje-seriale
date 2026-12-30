@@ -132,7 +132,7 @@ const srednia = l => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : 0);
 // ───────── Polecenia ─────────
 // Zasada: „jeśli lubię, to oglądam”. 80 ze 100 punktów zależy od oglądania,
 // a brak oceny niczego nie obniża.
-export const WAGI = { podobienstwo: 0.55, gatunki: 0.25, oceny: 0.10, widzowie: 0.10 };
+export const WAGI = { podobienstwo: 0.35, tagi: 0.20, gatunki: 0.25, oceny: 0.10, widzowie: 0.10 };
 
 // Jak bardzo tytuł mnie wciągnął: 1 = obejrzany w całości lub na bieżąco, poniżej zera = porzucony.
 export function wciagniecie(typ, w, c, d = dzis()) {
@@ -265,10 +265,14 @@ export function ziarna(user, typ, cat, ileMax = 20, d = dzis()) {
 
 // Poniżej tych progów tytuł spoza podobnych nie trafia do poleceń.
 export const PROGI = { ocena: 6, glosy: { tv: 50, movie: 100 } };
+export const dosycDobry = x => x.vote >= PROGI.ocena && x.votes >= PROGI.glosy[x.typ];
+// Wiadomości i talk-show są zawsze wysoko w popularności, więc je pomijamy.
+export const naAntenie = x => x.genres.some(g => g === 10763 || g === 10767);
 
 // pary: [{ ziarno, items }] – podobne do oglądanych; inne: tytuły spoza podobnych;
-// podobneDoUkrytych: listy tytułów podobnych do tych z „Nie polecaj”.
-export function ulozPolecenia(user, cat, pary, typ, limit = 300, d = dzis(), { inne = [], podobneDoUkrytych = [] } = {}) {
+// podobneDoUkrytych: listy tytułów podobnych do tych z „Nie polecaj”;
+// tagi: tytuły z moimi tagami (trafieniaTagow w tagi.js). Bez nich, np. przy małej bibliotece, ich punkty dostaje podobieństwo.
+export function ulozPolecenia(user, cat, pary, typ, limit = 300, d = dzis(), { inne = [], podobneDoUkrytych = [], tagi = new Map() } = {}) {
   const gust = gustZOgladania(user, cat, d), oceny = gustZOcen(user), nie = niechec(user, cat, d), wiek = karaZaWiek(user, typ, cat, d);
   const moje = typ === 'tv' ? user.shows : user.movies;
   const pkt = new Map(), zle = new Map();
@@ -285,6 +289,9 @@ export function ulozPolecenia(user, cat, pary, typ, limit = 300, d = dzis(), { i
   }
   for (const x of inne) if (!pkt.has(x.id) && !moje[x.id]?.status && !user.hidden[`${typ}:${x.id}`]) pkt.set(x.id, { x, suma: 0, bo: '' });
   const max = Math.max(...[...pkt.values()].map(p => p.suma), 1e-9);
+  const maxTagow = Math.max(...[...pkt.keys()].map(id => tagi.get(id)?.suma ?? 0));
+  const zaPodobienstwo = p => (maxTagow > 0 ? WAGI.podobienstwo * (p.suma / max) + WAGI.tagi * ((tagi.get(p.x.id)?.suma ?? 0) / maxTagow)
+    : (WAGI.podobienstwo + WAGI.tagi) * (p.suma / max));
   const kara = x => {
     const z = zle.get(x.id) ?? 0;
     return KARY.podobneDoUkrytych * (z / (z + 1)) + KARY.starsze * wiek(x.year)
@@ -292,8 +299,8 @@ export function ulozPolecenia(user, cat, pary, typ, limit = 300, d = dzis(), { i
   };
   return [...pkt.values()]
     .map(p => ({
-      ...p.x, bo: p.bo,
-      pkt: WAGI.podobienstwo * (p.suma / max) + WAGI.gatunki * dopasowanie(p.x, gust) + WAGI.oceny * dopasowanie(p.x, oceny)
+      ...p.x, bo: p.bo, tag: tagi.get(p.x.id)?.tag ?? '',
+      pkt: zaPodobienstwo(p) + WAGI.gatunki * dopasowanie(p.x, gust) + WAGI.oceny * dopasowanie(p.x, oceny)
         + WAGI.widzowie * (p.x.votes > 50 ? Math.min(1, Math.max(0, (p.x.vote - 5) / 4)) : 0.3) - kara(p.x),
     }))
     .sort((a, b) => b.pkt - a.pkt).slice(0, limit);

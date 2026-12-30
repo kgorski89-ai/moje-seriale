@@ -1,7 +1,7 @@
 // Połączenie z bazą TMDB: wyszukiwanie, odcinki, premiery, dostępność.
 import { TMDB, JEZYK, KRAJ } from './config.js';
 import { S, zapiszKatalog, usunZKatalogu, zapisz, wpis } from './store.js';
-import { dzis, DOPLATA, skrotDostepnosci, naPlatformach, ulozPlatformy, PROGI } from './logic.js';
+import { dzis, DOPLATA, skrotDostepnosci, naPlatformach, ulozPlatformy, PROGI, naAntenie } from './logic.js';
 
 export class BladTmdb extends Error {
   constructor(kod, tekst) { super(tekst); this.kod = kod; }
@@ -251,8 +251,7 @@ export async function odkryj(typ, { gatunki = [], slowa = [], bez = null, plat =
     };
     return zapamietane(`odkryj:${typ}:${JSON.stringify([p, o.k])}`, 3, async () => {
       const strony = await Promise.all([1, 2, 3].map(page => api(`/discover/${typ}`, { ...p, [`${data}.lte`]: o.do ? `${o.do}-12-31` : dzis(), page })));
-      // Bez wiadomości i talk-show, które zawsze są wysoko w popularności.
-      return strony.flatMap(r => r.results).map(x => bezOpisu(x, typ)).filter(x => !x.genres.some(g => g === 10763 || g === 10767));
+      return strony.flatMap(r => r.results).map(x => bezOpisu(x, typ)).filter(x => !naAntenie(x));
     });
   })));
   return czesci.flat();
@@ -329,6 +328,13 @@ export async function wiecejOTytule(typ, id) {
   }
   return dodatki.get(k);
 }
+
+// Tagi tytułu z biblioteki do poleceń. Prawie się nie zmieniają, więc trzymamy je miesiąc.
+export const tagiTytulu = (typ, id) => zapamietane(`tagi:${typ}:${id}`, 30, async () => polaczTagi(await api(`/${typ}/${id}/keywords`)));
+
+// Ile seriali i filmów w TMDB ma ten tag.
+export const ileZTagiem = async tag => (await zapamietane(`ile:${tag}`, 30, () => Promise.all(['tv', 'movie'].map(async typ =>
+  (await api(`/discover/${typ}`, { with_keywords: tag, include_adult: false })).total_results ?? 0)))).reduce((a, b) => a + b, 0);
 
 // Do 60 najpopularniejszych tytułów z tagiem. Bez progu ocen, bo tytuły z rzadkimi tagami mają mało głosów.
 export const zTagiem = (typ, tag) => zapamietane(`tag:${typ}:${tag}`, 3, async () => {

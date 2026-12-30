@@ -3,12 +3,13 @@ import {
 } from './store.js';
 import {
   pobierz, synchronizuj, sync, szukaj, polecenia, zapowiedzi, popularne, opisyOdcinkow, wiecejOTytule, zTagiem, sprawdzKlucz, odkryj, poTytulach,
-  platformy, dostepneNa,
+  platformy, dostepneNa, tagiTytulu, ileZTagiem, poOsiem,
 } from './tmdb.js';
 import {
   odcinki, wyemitowany, obejrzany, postep, kod, ile, ziarna, ulozPolecenia, dzis, gustZOgladania, gatunkiTmdb, ukryteTytuly, OKRESY,
   pasuje, DOPLATA,
 } from './logic.js';
+import { tytulyDoTagow, czesteTagi, gustZTagow, trafieniaTagow } from './tagi.js';
 import { SEKCJE } from './sekcje.js';
 import { importuj, importujImdb, naListe, pozycjeTekst, nowyIdListy, usunPusty } from './importer.js';
 import * as K from './backup.js';
@@ -118,6 +119,15 @@ async function wczytajPlatformy() {
   odswiezOdkrywaj();
 }
 
+// Tytuły z tagami, które powtarzają się w tym, co oglądam. Seriale i filmy mają wspólne tagi.
+async function zMoichTagow(lubNic, trwa) {
+  const opisane = await poOsiem(tytulyDoTagow(S.user, S.cat), async t => ({ ...t, tagi: await lubNic(tagiTytulu(t.typ, t.id)) }), trwa);
+  const policzone = await poOsiem(czesteTagi(opisane), async t => ({ ...t, ile: Number(await lubNic(ileZTagiem(t.id))) }), trwa);
+  const moje = gustZTagow(policzone);
+  const [tv, movie] = await Promise.all(['tv', 'movie'].map(typ => poOsiem(moje, async t => ({ ...t, items: await lubNic(zTagiem(typ, t.id)) }), trwa)));
+  return { tv, movie };
+}
+
 // O platformy pytamy osobno dla każdego tytułu, więc sprawdzamy tylko początek każdej listy, czyli tytuły najlepiej dopasowane.
 const NAJWYZEJ_SPRAWDZEN = 100;
 
@@ -139,10 +149,12 @@ async function wczytajPolecenia() {
     const doSprawdzenia = l.filter(x => pasuje(x, f) && !naPlat.has(`${x.typ}:${x.id}`)).slice(0, NAJWYZEJ_SPRAWDZEN);
     for (const k of await dostepneNa(doSprawdzenia, f.plat, { naBlad: e => { blad = e; }, trwa: () => recWTrakcie === stan })) naPlat.add(k);
   };
-  const uloz = (typ, inne) => ulozPolecenia(S.user, S.cat, zrodla[typ].pary, typ, 300, dzis(), { inne, podobneDoUkrytych: zrodla[typ].zle });
+  const uloz = (typ, inne) => ulozPolecenia(S.user, S.cat, zrodla[typ].pary, typ, 300, dzis(),
+    { inne, podobneDoUkrytych: zrodla[typ].zle, tagi: zrodla[typ].tagi });
   const pokaz = () => { if (recWTrakcie !== stan) return false; ui.rec = { ...ui.rec, ...nowe }; ui.naPlat = naPlat; odswiezOdkrywaj(); return true; };
   ui.recTrwa = true; ui.blad = null;
 
+  const zTagami = zMoichTagow(lubNic, () => recWTrakcie === stan);
   await Promise.all(['tv', 'movie'].map(async typ => {
     const gatunki = gatunkiTmdb(typ, f.gat.length ? f.gat : ulubione).slice(0, f.gat.length || 4);
     const [pary, zle, inne] = await Promise.all([
@@ -150,8 +162,9 @@ async function wczytajPolecenia() {
       Promise.all(ukryteTytuly(S.user).filter(x => x.typ === typ).slice(0, 12).map(x => lubNic(polecenia(typ, x.id)))),
       gatunki.length || (okresy.length + f.plat.length && !f.gat.length) ? lubNic(odkryj(typ, { gatunki, bez, plat: f.plat }, okresy)) : [],
     ]);
-    zrodla[typ] = { pary, zle };
-    nowe[typ] = uloz(typ, inne);
+    const tagi = trafieniaTagow((await zTagami)[typ], bez);
+    zrodla[typ] = { pary, zle, tagi };
+    nowe[typ] = uloz(typ, [...inne, ...[...tagi.values()].map(t => t.x)]);
     dopiszDostepne(inne);
     await sprawdzPlatformy(nowe[typ]);
   }));

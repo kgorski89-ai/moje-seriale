@@ -109,6 +109,8 @@ def odp(p, q):
         o = film(i)
         if "keywords" in q.get("append_to_response", [""])[0]: o |= {"keywords": {"keywords": [{"id": 1, "name": "heist"}]}, "external_ids": {"imdb_id": f"tt0000{i}"}}
         return 200, o
+    if m := re.fullmatch(r"/tv/(\d+)/keywords", p): return 200, {"results": [{"id": n, "name": x} for n, x in enumerate(TAGI, 501)]}
+    if m := re.fullmatch(r"/movie/(\d+)/keywords", p): return 200, {"keywords": [{"id": 1, "name": "heist"}]}
     if m := re.fullmatch(r"/tv/(\d+)/recommendations", p): return 200, {"results": [tv(i, lang) for i in ZNANE_TV if i != int(m[1]) and (i + int(m[1])) % 2]}
     if m := re.fullmatch(r"/movie/(\d+)/recommendations", p): return 200, {"results": [film(i) for i in ZNANE_MOV if i != int(m[1])]}
     if m := re.fullmatch(r"/watch/providers/(tv|movie)", p):
@@ -128,7 +130,8 @@ def odp(p, q):
         s, r = q["query"][0].lower(), q.get("first_air_date_year", [""])[0]
         return 200, {"results": [tv(i, lang) for i in TV if s in TV[i][1].lower() and sezony(i) and sezony(i)[0]["episodes"][0]["air_date"].startswith(r)]}
     if p.startswith("/discover/") and "with_keywords" in q and "vote_count.gte" not in q:  # ekran tagu; „small town” ma dwa numery
-        jest = q["with_keywords"] == ["501|503"] and q["page"] == ["1"]
+        jest = q["with_keywords"] == ["501|503"] and q.get("page") == ["1"]
+        if "page" not in q: return 200, {"results": [], "total_results": 40 if q["with_keywords"] == ["501|503"] else 0}  # sama liczba tytułów
         return 200, {"results": [] if not jest else [tv(i, lang) for i in (102, 114, 113)] if p.endswith("tv") else [film(208)]}
     if p.startswith("/discover/") and "vote_count.gte" in q:
         typ, jeden = p[10:], lambda k, x=None: q.get(k, [x])[0]
